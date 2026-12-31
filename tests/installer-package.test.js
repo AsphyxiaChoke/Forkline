@@ -64,3 +64,43 @@ test("installer release workflow publishes updater metadata and checksums", () =
   assert.match(workflow, /dist\/desktop-portable\/Forkline-v\*-windows-x64-portable\.zip/);
   assert.doesNotMatch(workflow, /--clobber/);
 });
+
+test("Rust desktop packaging enforces single-file Forkline.exe for portable ZIP and NSIS installer", () => {
+  const tauriCargo = fs.readFileSync(path.join(root, "src-tauri", "Cargo.toml"), "utf8");
+  const tauriConf = JSON.parse(fs.readFileSync(path.join(root, "src-tauri", "tauri.conf.json"), "utf8"));
+  const portableScript = fs.readFileSync(path.join(root, "scripts", "build-tauri-portable.ps1"), "utf8");
+  const rustCi = fs.readFileSync(path.join(root, ".github", "workflows", "rust-ci.yml"), "utf8");
+  const releaseRust = fs.readFileSync(path.join(root, ".github", "workflows", "release-rust.yml"), "utf8");
+  const releaseNote = fs.readFileSync(path.join(root, "docs", "RELEASE_v1.1.0.md"), "utf8");
+
+  assert.equal(tauriConf.version, pkg.version);
+  assert.equal(tauriConf.mainBinaryName, "Forkline");
+  assert.equal(tauriConf.bundle?.externalBin, undefined);
+  assert.equal(fs.existsSync(path.join(root, "src-tauri", "tauri.nsis.conf.json")), false);
+  assert.equal(fs.existsSync(path.join(root, "src-tauri", "backend", "src", "bin", "forkline-git-editor.rs")), false);
+
+  assert.match(tauriCargo, /portable-default\s*=/);
+  assert.match(portableScript, /"--features",\s*\r?\n\s*"portable-default"/);
+  assert.match(portableScript, /ZipFile\]::OpenRead\(\$zipPath\)/);
+  assert.match(portableScript, /\$entries\.Count -ne 1 -or \$entries\[0\] -cne "Forkline\.exe"/);
+  assert.doesNotMatch(portableScript, /forkline-git-editor/);
+  assert.doesNotMatch(portableScript, /forkline-portable\.json/);
+
+  assert.match(rustCi, /cargo test --locked --workspace --all-targets --manifest-path src-tauri\/Cargo\.toml/);
+  assert.match(rustCi, /cargo test --locked --workspace --all-targets --features portable-default --manifest-path src-tauri\/Cargo\.toml/);
+  assert.match(rustCi, /cargo clippy --locked --workspace --all-targets --manifest-path src-tauri\/Cargo\.toml -- -D warnings/);
+  assert.match(rustCi, /cargo clippy --locked --workspace --all-targets --features portable-default --manifest-path src-tauri\/Cargo\.toml -- -D warnings/);
+
+  assert.match(releaseRust, /cargo test --locked --workspace --all-targets --features portable-default --manifest-path src-tauri\/Cargo\.toml/);
+  assert.match(releaseRust, /cargo clippy --locked --workspace --all-targets --features portable-default --manifest-path src-tauri\/Cargo\.toml -- -D warnings/);
+  assert.match(releaseRust, /\$entries\.Count -ne 1 -or \$entries\[0\] -cne 'Forkline\.exe'/);
+  assert.match(releaseRust, /cargo tauri build --bundles nsis -- --locked/);
+  assert.match(releaseRust, /gh release upload \$tag --clobber @toUpload/);
+  assert.doesNotMatch(releaseRust, /forkline-git-editor/);
+  assert.doesNotMatch(releaseRust, /src-tauri\/binaries/);
+  assert.doesNotMatch(releaseRust, /tauri\.nsis\.conf\.json/);
+
+  assert.match(releaseNote, /纯单文件/);
+  assert.match(releaseNote, /--forkline-internal-git-editor/);
+  assert.match(releaseNote, /portable-default/);
+});

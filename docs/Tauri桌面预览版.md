@@ -6,12 +6,12 @@
 
 ### 便携版（推荐）
 1. 在已安装 Git for Windows 和 Microsoft Edge WebView2 Runtime 的 Windows x64 电脑上，解压 `Forkline-v<version>-windows-x64-rust-portable.zip` 到任意可写目录。
-2. 保持 `Forkline.exe`、`forkline-git-editor.exe` 与 `forkline-portable.json` 位于同一目录，双击 `Forkline.exe` 启动。
-3. 便携模式将界面偏好、最近仓库、窗口状态及 WebView2 数据保存在同目录 `data/`（WebView2 缓存位于 `data/webview2`），移动文件夹或通过设置页一键便携升级时完整保留用户数据。
+2. 压缩包内仅包含单个 `Forkline.exe`（无需 `forkline-git-editor.exe` 或 `forkline-portable.json`），直接双击 `Forkline.exe` 即可启动。
+3. 便携版以 `--features portable-default` 编译，默认将界面偏好、最近仓库、窗口状态及 WebView2 数据保存在同目录 `data/`（WebView2 缓存位于 `data/webview2`），移动文件夹或通过设置页一键便携升级时完整保留用户数据；同时兼容 `FORKLINE_DATA_DIR`、`FORKLINE_PORTABLE` 及同目录已有 `forkline-portable.json` 覆盖配置。
 
 ### 安装版
-- 通过 `Forkline-Rust-Setup-<version>-windows-x64.exe` 安装到当前用户目录（卸载保留用户数据）。
-- 安装版复用 `%APPDATA%\forkline` 直接继承原 Electron 版偏好与最近仓库，WebView2 缓存隔离在 `%APPDATA%\forkline\webview2`。
+- 通过 `Forkline-Rust-Setup-<version>-windows-x64.exe` 安装到当前用户目录（零侧车，安装目录仅含 `Forkline.exe` 与卸载程序，卸载保留用户数据）。
+- 安装版以默认非便携模式编译，复用 `%APPDATA%\forkline` 直接继承原 Electron 版偏好与最近仓库，WebView2 缓存隔离在 `%APPDATA%\forkline\webview2`。
 
 ## 核心能力与桌面特性
 
@@ -33,9 +33,9 @@ cargo test --release --locked --workspace --manifest-path src-tauri/Cargo.toml
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-tauri-portable.ps1 -OutputDir dist/tauri-v1.1.0
 ```
 
-脚本会校验 `tauri.conf.json` 与 `Cargo.toml` 版本一致，编译工作区 release 产物，校验 PE `MZ` 头，组装 `Forkline/`（含 `Forkline.exe`、`forkline-git-editor.exe`、`forkline-portable.json`）并生成 `Forkline-v<version>-windows-x64-rust-portable.zip` 与同名 `.sha256`。示例仓库数据已静态化在 `shared/sample-state.json`，仅当服务端示例结构变化时才需手工运行 `node src-tauri/repo-reader/sample.cjs` 刷新。
+脚本会校验 `tauri.conf.json` 与 `Cargo.toml` 版本一致，使用 `--features portable-default` 编译纯单文件 release 产物，校验 PE `MZ` 头，组装仅含单个 `Forkline.exe` 的 `Forkline/`，用 .NET `ZipFile` 硬断言 ZIP 有且仅有单个 `Forkline.exe` 条目，并生成 `Forkline-v<version>-windows-x64-rust-portable.zip` 与同名 `.sha256`。示例仓库数据已静态化在 `shared/sample-state.json`，仅当服务端示例结构变化时才需手工运行 `node src-tauri/repo-reader/sample.cjs` 刷新。
 
 ## CI 与发布
 
-- `.github/workflows/rust-ci.yml`：PR 与 `main` 推送自动在 `windows-latest` 执行零生产 `.unwrap()`/`.expect()` 检查、`cargo test --locked`、`cargo clippy -- -D warnings` 与 `cargo build --release --locked`。
-- `.github/workflows/release-rust.yml`：发布 Release 或推送 `v*` 标签自动构建并校验 `Forkline-v<version>-windows-x64-rust-portable.zip`、`Forkline-Rust-Setup-<version>-windows-x64.exe` 及各自 `.sha256`。
+- `.github/workflows/rust-ci.yml`：PR 与 `main` 推送自动在 `windows-latest` 执行零生产 `.unwrap()`/`.expect()` 检查，以及默认安装模式与 `--features portable-default` 双配置的 `cargo test --locked --workspace --all-targets`、`cargo clippy -- -D warnings` 与 `cargo build --release --locked`。
+- `.github/workflows/release-rust.yml`：发布 Release 或手动触发时自动完成双配置测试与 Clippy，构建并校验纯单文件 `Forkline-v<version>-windows-x64-rust-portable.zip`、零侧车 `Forkline-Rust-Setup-<version>-windows-x64.exe` 及各自 `.sha256`。

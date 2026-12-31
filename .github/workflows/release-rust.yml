@@ -76,19 +76,40 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Run Rust workspace tests
+      - name: Run Rust workspace tests (default)
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml
 
-      - name: Run Clippy with warnings denied
+      - name: Run Rust workspace tests (portable-default)
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: cargo test --locked --workspace --all-targets --features portable-default --manifest-path src-tauri/Cargo.toml
+
+      - name: Run Clippy with warnings denied (default)
         run: cargo clippy --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
 
-      - name: Build Rust portable ZIP and SHA-256
+      - name: Run Clippy with warnings denied (portable-default)
+        run: cargo clippy --locked --workspace --all-targets --features portable-default --manifest-path src-tauri/Cargo.toml -- -D warnings
+
+      - name: Build Rust single-file portable ZIP and SHA-256
         shell: pwsh
         run: |
           ./scripts/build-tauri-portable.ps1 -OutputDir dist/rust-release
+          $version = '${{ steps.release.outputs.version }}'
+          $zipPath = "dist/rust-release/Forkline-v$version-windows-x64-rust-portable.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $zipPath).Path)
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+          } finally {
+            $archive.Dispose()
+          }
+          if ($entries.Count -ne 1 -or $entries[0] -cne 'Forkline.exe') {
+            throw "Expected single-file portable ZIP containing only Forkline.exe, found: $($entries -join ', ')"
+          }
 
       - name: Cache Tauri CLI binary
         id: cache-tauri-cli
@@ -101,17 +122,13 @@ jobs:
         if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: Stage sidecar helper and build Rust NSIS installer
+      - name: Build Rust single-file NSIS installer
         shell: pwsh
         run: |
           $version = '${{ steps.release.outputs.version }}'
-          New-Item -ItemType Directory -Path src-tauri/binaries -Force | Out-Null
-          Copy-Item -LiteralPath src-tauri/target/release/forkline-git-editor.exe `
-            -Destination src-tauri/binaries/forkline-git-editor-x86_64-pc-windows-msvc.exe -Force
-
           Push-Location src-tauri
           try {
-            cargo tauri build --bundles nsis --config tauri.nsis.conf.json -- --locked
+            cargo tauri build --bundles nsis -- --locked
             if ($LASTEXITCODE -ne 0) {
               throw "cargo tauri build failed with exit code $LASTEXITCODE"
             }

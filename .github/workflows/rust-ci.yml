@@ -34,7 +34,7 @@ jobs:
         run: |
           $hits = @()
           Get-ChildItem -Path src-tauri -Recurse -Filter '*.rs' |
-            Where-Object { $_.Name -ne 'build.rs' -and $_.FullName -notmatch '\\tests\\' } |
+            Where-Object { $_.Name -ne 'build.rs' -and $_.FullName -notmatch '\\(tests|target)\\' } |
             ForEach-Object {
               $lines = Get-Content -LiteralPath $_.FullName
               for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -52,14 +52,26 @@ jobs:
             throw "Found $($hits.Count) production .unwrap()/.expect() call(s)."
           }
 
-      - name: Run Rust workspace tests
+      - name: Run Rust workspace tests (default)
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml
 
-      - name: Run Clippy with warnings denied
+      - name: Run Rust workspace tests (portable-default)
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: cargo test --locked --workspace --all-targets --features portable-default --manifest-path src-tauri/Cargo.toml
+
+      - name: Run Clippy with warnings denied (default)
         run: cargo clippy --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
 
-      - name: Build Rust release binaries
+      - name: Run Clippy with warnings denied (portable-default)
+        run: cargo clippy --locked --workspace --all-targets --features portable-default --manifest-path src-tauri/Cargo.toml -- -D warnings
+
+      - name: Build Rust release binary (default)
         run: cargo build --release --locked --workspace --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Rust release binary (portable-default)
+        run: cargo build --release --locked --workspace --features portable-default --manifest-path src-tauri/Cargo.toml

@@ -901,6 +901,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    if let Some(code) = forkline_repo_reader::git_editor::try_run_from_args(std::env::args_os()) {
+        std::process::exit(code);
+    }
     if let Err(error) = run() {
         show_error(error.as_ref());
         std::process::exit(1);

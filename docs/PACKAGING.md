@@ -4,8 +4,8 @@ v1.1.0 将 Rust（Tauri v2）桌面版正式转正为 `Forkline`，提供便携 
 
 | 类型 | 文件 | 启动 / 更新 |
 | --- | --- | --- |
-| Rust 便携版（推荐） | `Forkline-v<version>-windows-x64-rust-portable.zip` | 解压后运行 `Forkline.exe`（同目录保留 `forkline-git-editor.exe` 与 `forkline-portable.json`）；内置 SHA-256 校验安全替换，保留 `data/` |
-| Rust 安装版 | `Forkline-Rust-Setup-<version>-windows-x64.exe` | 当前用户 NSIS 安装；复用 `%APPDATA%\forkline`，引导前往 GitHub Release 下载新版安装包 |
+| Rust 便携版（推荐） | `Forkline-v<version>-windows-x64-rust-portable.zip` | 解压仅含单个 `Forkline.exe`（无需 `forkline-portable.json` 或侧车程序），双击即用；内置 SHA-256 校验安全替换，保留 `data/` |
+| Rust 安装版 | `Forkline-Rust-Setup-<version>-windows-x64.exe` | 当前用户零侧车 NSIS 安装（仅单个 `Forkline.exe`）；复用 `%APPDATA%\forkline`，引导前往 GitHub Release 下载新版安装包 |
 | Electron 安装版 | `Forkline-Setup-<version>-windows-x64.exe` | 安装后运行；electron-updater / NSIS |
 | Electron 绿色版（免安装） | `Forkline-v<version>-windows-x64-portable.zip` | 解压运行 Forkline.exe；ZIP 替换 |
 | Web 包 | `Forkline-v<version>-windows-x64-web.zip` | Forkline.cmd；Git 快进 |

@@ -1059,6 +1059,8 @@ impl UpdateManager {
         let ready_file = update_dir.join("helper-ready");
         let apply_file = update_dir.join("apply");
         let cancel_file = update_dir.join("cancel");
+        let remove_files =
+            replace::legacy_cleanup_files(&staged.files, Some(&old_exe_name), &staged.main_exe_name);
         let plan = PortableReplacePlan {
             install_dir: install_dir.to_string_lossy().into_owned(),
             staging_dir: staged.root_dir.to_string_lossy().into_owned(),
@@ -1069,6 +1071,7 @@ impl UpdateManager {
             old_exe_name,
             new_exe_name: staged.main_exe_name,
             files: staged.files,
+            remove_files,
             result_file: Self::result_file_path(&self.config.data_dir)
                 .to_string_lossy()
                 .into_owned(),
@@ -1632,7 +1635,6 @@ mod tests {
         let sha_name = "Forkline-v1.1.0-windows-x64-rust-portable.zip.sha256";
         let valid_zip = build_test_zip(&[
             ("Forkline.exe", &make_dummy_pe(b"NEW-MAIN"), 8, 0),
-            ("forkline-git-editor.exe", &make_dummy_pe(b"NEW-EDITOR"), 8, 0),
         ]);
         let expected_hash = sha256_hex(&valid_zip);
         let mut tampered_zip = valid_zip.clone();
@@ -1816,7 +1818,6 @@ mod tests {
         let sha_name = "Forkline-v1.1.0-windows-x64-rust-portable.zip.sha256";
         let valid_zip = build_test_zip(&[
             ("Forkline.exe", &make_dummy_pe(b"FORKLINE-1.1.0"), 8, 0),
-            ("forkline-git-editor.exe", &make_dummy_pe(b"EDITOR-1.1.0"), 8, 0),
         ]);
         let expected_hash = sha256_hex(&valid_zip);
 
@@ -2013,21 +2014,26 @@ mod tests {
         let old_main = make_dummy_pe(b"OLD-PREVIEW");
         let old_editor = make_dummy_pe(b"OLD-EDITOR");
         let new_main = make_dummy_pe(b"NEW-FORKLINE");
-        let new_editor = make_dummy_pe(b"NEW-EDITOR");
         let user_prefs = br#"{"version":1,"preferences":{"forkline-theme":"graphite"}}"#;
+        let portable_cfg = br#"{"portable":true,"dataDir":"data"}"#;
 
         fs::write(install.join("Forkline-Preview.exe"), old_main).expect("old main");
-        fs::write(install.join("forkline-git-editor.exe"), old_editor).expect("old editor");
+        fs::write(install.join("forkline-git-editor.exe"), &old_editor).expect("old editor");
+        fs::write(install.join("forkline-portable.json"), portable_cfg).expect("portable cfg");
         fs::write(user_data.join("desktop-ui-preferences.json"), user_prefs).expect("user prefs");
 
         // 1. 非 PE 头必须被拒绝。
-        fs::write(staging.join("Forkline.exe"), b"not-a-pe-executable-at-all-padding-bytes-012345678901234567890123456789").expect("bad pe");
-        fs::write(staging.join("forkline-git-editor.exe"), &new_editor).expect("new editor");
+        fs::write(
+            staging.join("Forkline.exe"),
+            b"not-a-pe-executable-at-all-padding-bytes-012345678901234567890123456789",
+        )
+        .expect("bad pe");
         assert!(validate_staged_payload(&staging).is_err());
 
-        // 2. 正常事务替换：旧版备份、新版生效、旧名称移除、用户 data 目录字节无损保留。
+        // 2. 纯单文件 Forkline.exe 事务替换：备份旧文件、替换主程序、安全清理旧 Forkline-Preview.exe 与 forkline-git-editor.exe，完整保留 forkline-portable.json 与 data/。
         fs::write(staging.join("Forkline.exe"), &new_main).expect("good pe");
-        let payload = validate_staged_payload(&staging).expect("valid payload");
+        let payload = validate_staged_payload(&staging).expect("valid single-file payload");
+        assert_eq!(payload.files, ["Forkline.exe"]);
         let outcome = replace::apply_staged_update(
             &install,
             &payload,
@@ -2037,29 +2043,29 @@ mod tests {
         .expect("replace succeeds");
         assert_eq!(outcome.launched_exe, install.join("Forkline.exe"));
         assert!(!install.join("Forkline-Preview.exe").exists());
+        assert!(!install.join("forkline-git-editor.exe").exists());
         assert_eq!(fs::read(install.join("Forkline.exe")).expect("read main"), new_main);
         assert_eq!(
-            fs::read(install.join("forkline-git-editor.exe")).expect("read editor"),
-            new_editor
+            fs::read(install.join("forkline-portable.json")).expect("portable cfg intact"),
+            portable_cfg
         );
         assert_eq!(
             fs::read(user_data.join("desktop-ui-preferences.json")).expect("read prefs"),
             user_prefs
         );
 
-        // 3. 模拟中途替换失败（只读共享锁住第二个文件 forkline-git-editor.exe，备份可读但替换必失败）-> 验证自动回滚恢复 Forkline.exe！
+        // 3. 模拟清理旧 forkline-git-editor.exe 时被只读共享锁定失败 -> 验证自动回滚恢复 Forkline.exe，同时保护 forkline-portable.json 与 data/！
+        fs::write(install.join("forkline-git-editor.exe"), &old_editor).expect("replant legacy editor");
         let v3_main = make_dummy_pe(b"V3-MAIN");
-        let v3_editor = make_dummy_pe(b"V3-EDITOR");
         fs::write(staging.join("Forkline.exe"), v3_main).expect("v3 main");
-        fs::write(staging.join("forkline-git-editor.exe"), v3_editor).expect("v3 editor");
         let payload_v3 = validate_staged_payload(&staging).expect("valid v3");
 
-        // FILE_SHARE_READ = 1：允许备份读取，阻止重命名覆盖目标文件。
+        // FILE_SHARE_READ = 1：允许备份读取，阻止删除残留旧文件。
         let locked_editor = fs::OpenOptions::new()
             .read(true)
             .share_mode(1)
             .open(install.join("forkline-git-editor.exe"))
-            .expect("lock target editor");
+            .expect("lock legacy editor");
 
         let fail_err = replace::apply_staged_update(
             &install,
@@ -2067,18 +2073,22 @@ mod tests {
             &dir.0.join("backup-v3"),
             Some("Forkline.exe"),
         )
-        .expect_err("locked second file must fail and trigger rollback");
+        .expect_err("locked legacy editor cleanup must fail and trigger rollback");
         assert!(fail_err.contains("自动回滚"), "unexpected error: {fail_err}");
 
         drop(locked_editor);
-        // Forkline.exe 必须已自动回滚回 new_main，data 目录毫发无损。
+        // Forkline.exe 必须已自动回滚回 new_main，残留文件、forkline-portable.json 与 data 目录毫发无损。
         assert_eq!(
             fs::read(install.join("Forkline.exe")).expect("rolled back main"),
             new_main
         );
         assert_eq!(
             fs::read(install.join("forkline-git-editor.exe")).expect("untouched editor"),
-            new_editor
+            old_editor
+        );
+        assert_eq!(
+            fs::read(install.join("forkline-portable.json")).expect("portable cfg intact"),
+            portable_cfg
         );
         assert_eq!(
             fs::read(user_data.join("desktop-ui-preferences.json")).expect("prefs intact"),
@@ -2133,16 +2143,16 @@ mod tests {
         let old_main = make_dummy_pe(b"PS-OLD-PREVIEW");
         let old_editor = make_dummy_pe(b"PS-OLD-EDITOR");
         let new_main = make_dummy_pe(b"PS-NEW-FORKLINE");
-        let new_editor = make_dummy_pe(b"PS-NEW-EDITOR");
         let user_prefs = br#"{"version":1,"preferences":{"forkline-theme":"forest"}}"#;
+        let portable_cfg = br#"{"portable":true,"dataDir":"data"}"#;
 
         fs::write(install.join("Forkline-Preview.exe"), old_main).expect("old main");
-        fs::write(install.join("forkline-git-editor.exe"), old_editor).expect("old editor");
+        fs::write(install.join("forkline-git-editor.exe"), &old_editor).expect("old editor");
+        fs::write(install.join("forkline-portable.json"), portable_cfg).expect("portable cfg");
         fs::write(data_dir.join("desktop-ui-preferences.json"), user_prefs).expect("user prefs");
         fs::write(staging.join("Forkline.exe"), &new_main).expect("new main");
-        fs::write(staging.join("forkline-git-editor.exe"), &new_editor).expect("new editor");
 
-        // 1. 真实 powershell.exe 执行 PORTABLE_REPLACER_SCRIPT：等待短命子进程退出 -> 备份 -> 原子替换 -> 删旧名 -> 保留 data/ -> 写 success 结果。
+        // 1. 真实 powershell.exe 执行 PORTABLE_REPLACER_SCRIPT：纯单文件 Forkline.exe 更新 -> 备份 -> 原子替换 -> 清理旧 Forkline-Preview.exe 与 forkline-git-editor.exe -> 保留 forkline-portable.json 与 data/ -> 写 success 结果。
         let mut dummy_parent = std::process::Command::new("cmd.exe")
             .args(["/C", "exit", "0"])
             .spawn()
@@ -2154,6 +2164,7 @@ mod tests {
         let ready_file = update_dir.join("helper-ready");
         let apply_file = update_dir.join("apply");
         let cancel_file = update_dir.join("cancel");
+        let single_files = vec!["Forkline.exe".to_owned()];
         let plan_ok = PortableReplacePlan {
             install_dir: install.to_string_lossy().into_owned(),
             staging_dir: staging.to_string_lossy().into_owned(),
@@ -2163,7 +2174,12 @@ mod tests {
             target_version: "1.1.0".into(),
             old_exe_name: "Forkline-Preview.exe".into(),
             new_exe_name: "Forkline.exe".into(),
-            files: vec!["Forkline.exe".into(), "forkline-git-editor.exe".into()],
+            remove_files: replace::legacy_cleanup_files(
+                &single_files,
+                Some("Forkline-Preview.exe"),
+                "Forkline.exe",
+            ),
+            files: single_files.clone(),
             result_file: result_file.to_string_lossy().into_owned(),
             ready_file: ready_file.to_string_lossy().into_owned(),
             apply_file: apply_file.to_string_lossy().into_owned(),
@@ -2174,7 +2190,7 @@ mod tests {
         };
 
         spawn_detached_replacer(&update_dir, &plan_ok).expect("spawn ps replacer ok");
-        fs::write(&apply_file, b"ready").expect("signal apply");
+        fs::write(apply_file, b"ready").expect("signal apply");
 
         let deadline = Instant::now() + Duration::from_secs(10);
         while !result_file.is_file() && Instant::now() < deadline {
@@ -2185,28 +2201,28 @@ mod tests {
         assert_eq!(ok_result["state"], "success", "ps replacer failed: {ok_result}");
         assert_eq!(ok_result["targetVersion"], "1.1.0");
         assert!(!install.join("Forkline-Preview.exe").exists());
+        assert!(!install.join("forkline-git-editor.exe").exists());
         assert_eq!(fs::read(install.join("Forkline.exe")).expect("new main"), new_main);
         assert_eq!(
-            fs::read(install.join("forkline-git-editor.exe")).expect("new editor"),
-            new_editor
+            fs::read(install.join("forkline-portable.json")).expect("portable cfg intact"),
+            portable_cfg
         );
         assert_eq!(
             fs::read(data_dir.join("desktop-ui-preferences.json")).expect("prefs intact"),
             user_prefs
         );
 
-        // 2. 真实 powershell.exe 演练锁定第二个文件触发自动回滚：Forkline.exe 必须从备份原子恢复，data/ 完好无损。
+        // 2. 真实 powershell.exe 演练升级期间清理被锁定的旧 forkline-git-editor.exe 触发自动回滚：Forkline.exe 必须从备份原子恢复，旧文件、forkline-portable.json 与 data/ 完好无损。
         let _ = fs::remove_file(&result_file);
+        fs::write(install.join("forkline-git-editor.exe"), &old_editor).expect("replant legacy editor");
         let v2_main = make_dummy_pe(b"PS-V2-MAIN");
-        let v2_editor = make_dummy_pe(b"PS-V2-EDITOR");
         fs::write(staging.join("Forkline.exe"), v2_main).expect("v2 main");
-        fs::write(staging.join("forkline-git-editor.exe"), v2_editor).expect("v2 editor");
 
         let locked_editor = fs::OpenOptions::new()
             .read(true)
             .share_mode(1)
             .open(install.join("forkline-git-editor.exe"))
-            .expect("lock target editor");
+            .expect("lock legacy editor");
 
         let update_fail_dir = dir.0.join("update-fail");
         let ready_fail = update_fail_dir.join("helper-ready");
@@ -2221,7 +2237,12 @@ mod tests {
             target_version: "1.2.0".into(),
             old_exe_name: "Forkline.exe".into(),
             new_exe_name: "Forkline.exe".into(),
-            files: vec!["Forkline.exe".into(), "forkline-git-editor.exe".into()],
+            remove_files: replace::legacy_cleanup_files(
+                &single_files,
+                Some("Forkline.exe"),
+                "Forkline.exe",
+            ),
+            files: single_files,
             result_file: result_file.to_string_lossy().into_owned(),
             ready_file: ready_fail.to_string_lossy().into_owned(),
             apply_file: apply_fail.to_string_lossy().into_owned(),
@@ -2232,7 +2253,7 @@ mod tests {
         };
 
         spawn_detached_replacer(&update_fail_dir, &plan_fail).expect("spawn ps replacer fail");
-        fs::write(&apply_fail, b"ready").expect("signal fail apply");
+        fs::write(apply_fail, b"ready").expect("signal fail apply");
 
         let fail_deadline = Instant::now() + Duration::from_secs(10);
         while !result_file.is_file() && Instant::now() < fail_deadline {
@@ -2251,7 +2272,11 @@ mod tests {
         );
         assert_eq!(
             fs::read(install.join("forkline-git-editor.exe")).expect("intact editor"),
-            new_editor
+            old_editor
+        );
+        assert_eq!(
+            fs::read(install.join("forkline-portable.json")).expect("portable cfg intact"),
+            portable_cfg
         );
         assert_eq!(
             fs::read(data_dir.join("desktop-ui-preferences.json")).expect("prefs intact"),

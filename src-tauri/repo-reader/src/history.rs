@@ -244,15 +244,26 @@ impl Repo<'_> {
         if mode=="reword" && edits[0].s("sha")==self.head()? {
             self.run(writes::commit_args(true,edits[0].s("summary").into(),edits[0].s("body").into())?)?;
         } else {
-            let helper = std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("forkline-git-editor.exe");
-            if !helper.is_file(){return Err("缺少历史编辑助手，请重新解压完整程序。".into());}
-            let plan_bytes = serde_json::to_vec(edits).map_err(|e|e.to_string())?;
+            let helper = self.host.git_editor_executable()?;
+            if !helper.is_file() {
+                return Err("无法定位当前 Forkline 可执行文件，无法执行历史编辑。".into());
+            }
+            let plan_bytes = serde_json::to_vec(edits).map_err(|e| e.to_string())?;
             let plan = Temp::write(&plan_bytes)?;
-            let editor = if reword {r#""$FORKLINE_GIT_EDITOR" message"#} else {":"};
-            self.git_env(&["rebase","-i",preview.s("upstream")],&[
-                ("FORKLINE_GIT_EDITOR",&helper.to_string_lossy().replace('\\',"/")),
-                ("FORKLINE_EDIT_PLAN",&plan.path()),("GIT_SEQUENCE_EDITOR",r#""$FORKLINE_GIT_EDITOR" sequence"#),
-                ("GIT_EDITOR",editor)])?;
+            let helper_cmd_path = git_editor::format_exe_path_for_git_shell(&helper);
+            let sequence_editor = git_editor::build_git_editor_command("sequence");
+            let message_editor = git_editor::build_git_editor_command("message");
+            let editor = if reword { message_editor.as_str() } else { ":" };
+            let plan_path = plan.path();
+            self.git_env(
+                &["rebase", "-i", preview.s("upstream")],
+                &[
+                    (git_editor::GIT_EDITOR_BIN_ENV, helper_cmd_path.as_str()),
+                    (git_editor::EDIT_PLAN_ENV, plan_path.as_str()),
+                    ("GIT_SEQUENCE_EDITOR", sequence_editor.as_str()),
+                    ("GIT_EDITOR", editor),
+                ],
+            )?;
         }
         Ok(json!({"ok":true,"output":"已编辑提交历史","recovery":recovery}))
     }

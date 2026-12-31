@@ -76,6 +76,7 @@ pub(crate) fn consume_utf8_stream(pending: &mut Vec<u8>, chunk: &[u8]) -> String
 
 pub struct Desktop {
     git: PathBuf,
+    git_editor_exe: Option<PathBuf>,
     pub(crate) state: Mutex<State>,
     pub(crate) repo_rw: RwLock<()>,
     updater: Arc<forkline_backend::updater::UpdateManager>,
@@ -132,10 +133,23 @@ impl Desktop {
             .ok_or("未找到 Git，请安装 Git for Windows 后重试。")?;
         Ok(Self {
             git,
+            git_editor_exe: None,
             state: Mutex::default(),
             repo_rw: RwLock::new(()),
             updater,
         })
+    }
+
+    pub fn with_git_editor_executable(mut self, path: PathBuf) -> Self {
+        self.git_editor_exe = Some(path);
+        self
+    }
+
+    pub(crate) fn git_editor_executable(&self) -> Result<PathBuf> {
+        if let Some(custom) = &self.git_editor_exe {
+            return Ok(custom.clone());
+        }
+        std::env::current_exe().map_err(|e| e.to_string())
     }
 
     pub fn updater(&self) -> &Arc<forkline_backend::updater::UpdateManager> {

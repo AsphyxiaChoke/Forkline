@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const MAIN_EXE_CANDIDATES: [&str; 2] = ["Forkline.exe", "Forkline-Preview.exe"];
-const GIT_EDITOR_EXE: &str = "forkline-git-editor.exe";
+const LEGACY_CLEANUP_EXES: [&str; 2] = ["Forkline-Preview.exe", "forkline-git-editor.exe"];
 const MIN_PE_BYTES: u64 = 64;
 
 #[derive(Debug, Clone)]
@@ -38,6 +38,8 @@ pub struct PortableReplacePlan {
     pub old_exe_name: String,
     pub new_exe_name: String,
     pub files: Vec<String>,
+    #[serde(default)]
+    pub remove_files: Vec<String>,
     pub result_file: String,
     pub ready_file: String,
     pub apply_file: String,
@@ -133,7 +135,35 @@ fn collect_relative_files(base: &Path, current: &Path, out: &mut Vec<String>) ->
     Ok(())
 }
 
-/// 校验解压后的便携版 payload：定位程序根目录（兼容平铺与单层外框目录）、检查主程序与编辑助手及 PE `MZ` 头。
+/// 计算升级到新版便携包后需要安全清理的残留旧可执行文件清单（保留用户可能自定义的 `forkline-portable.json`）。
+pub fn legacy_cleanup_files(
+    new_files: &[String],
+    old_exe_name: Option<&str>,
+    new_exe_name: &str,
+) -> Vec<String> {
+    let mut removals = Vec::new();
+    let mut push_if_removable = |candidate: &str| {
+        if candidate.is_empty()
+            || candidate.eq_ignore_ascii_case(new_exe_name)
+            || new_files.iter().any(|f| f.eq_ignore_ascii_case(candidate))
+            || removals
+                .iter()
+                .any(|f: &String| f.eq_ignore_ascii_case(candidate))
+        {
+            return;
+        }
+        removals.push(candidate.to_owned());
+    };
+    if let Some(old_name) = old_exe_name {
+        push_if_removable(old_name);
+    }
+    for legacy in LEGACY_CLEANUP_EXES {
+        push_if_removable(legacy);
+    }
+    removals
+}
+
+/// 校验解压后的便携版 payload：定位程序根目录（兼容平铺与单层外框目录）、允许仅含单个 `Forkline.exe` 并校验全部可执行文件的 PE `MZ` 头。
 pub fn validate_staged_payload(staging_dir: &Path) -> Result<StagedPayload, String> {
     let root_dir = if find_main_exe(staging_dir).is_some() {
         staging_dir.to_path_buf()
@@ -155,7 +185,6 @@ pub fn validate_staged_payload(staging_dir: &Path) -> Result<StagedPayload, Stri
         .to_owned();
 
     verify_pe_executable(&root_dir.join(&main_exe_name))?;
-    verify_pe_executable(&root_dir.join(GIT_EDITOR_EXE))?;
 
     let mut files = Vec::new();
     collect_relative_files(&root_dir, &root_dir, &mut files)?;
@@ -163,6 +192,17 @@ pub fn validate_staged_payload(staging_dir: &Path) -> Result<StagedPayload, Stri
 
     if files.is_empty() {
         return Err("便携版压缩包未包含可替换文件。".into());
+    }
+
+    for rel in &files {
+        if !rel.eq_ignore_ascii_case(&main_exe_name)
+            && Path::new(rel)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
+            let exe_path = join_safe_relative(&root_dir, rel)?;
+            verify_pe_executable(&exe_path)?;
+        }
     }
 
     Ok(StagedPayload {
@@ -203,14 +243,11 @@ pub fn apply_staged_update(
     }
     fs::create_dir_all(backup_dir).map_err(|e| format!("无法创建回滚备份目录：{e}"))?;
 
+    let removals = legacy_cleanup_files(&payload.files, old_exe_name, &payload.main_exe_name);
     let mut managed_files = payload.files.clone();
-    if let Some(old_name) = old_exe_name {
-        if !old_name.is_empty()
-            && !managed_files
-                .iter()
-                .any(|f| f.eq_ignore_ascii_case(old_name))
-        {
-            managed_files.push(old_name.to_owned());
+    for rem in &removals {
+        if !managed_files.iter().any(|f| f.eq_ignore_ascii_case(rem)) {
+            managed_files.push(rem.clone());
         }
     }
 
@@ -260,14 +297,12 @@ pub fn apply_staged_update(
             touched.push(rel.clone());
         }
 
-        if let Some(old_name) = old_exe_name {
-            if !old_name.is_empty() && !old_name.eq_ignore_ascii_case(&payload.main_exe_name) {
-                let old_path = join_safe_relative(install_dir, old_name)?;
-                if old_path.is_file() {
-                    fs::remove_file(&old_path)
-                        .map_err(|e| format!("移除旧可执行文件 {old_name} 失败：{e}"))?;
-                    touched.push(old_name.to_owned());
-                }
+        for rem in &removals {
+            let old_path = join_safe_relative(install_dir, rem)?;
+            if old_path.is_file() {
+                fs::remove_file(old_path)
+                    .map_err(|e| format!("移除旧可执行文件 {rem} 失败：{e}"))?;
+                touched.push(rem.clone());
             }
         }
         Ok(())
@@ -396,6 +431,7 @@ function Remove-WithRetry([string]$TargetPath) {
   Assert-NotReparsePoint $TargetPath
   $lastError = $null
   for ($i = 0; $i -lt $retryAttempts; $i++) {
+    Assert-NotReparsePoint $TargetPath
     if (-not [IO.File]::Exists($TargetPath)) { return }
     try {
       [IO.File]::Delete($TargetPath)
@@ -431,19 +467,38 @@ if ($parentProc -and -not $parentProc.WaitForExit(30000)) {
   exit 1
 }
 
-$saved = [Collections.Generic.List[string]]::new()
+$saved = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $touched = [Collections.Generic.List[string]]::new()
 
 try {
   Assert-NotReparsePoint $installDir
   Assert-NotReparsePoint $stagingDir
+  Assert-NotReparsePoint $backupDir
   if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force }
   [void][IO.Directory]::CreateDirectory($backupDir)
 
+  $toRemove = [Collections.Generic.List[string]]::new()
+  if ($plan.removeFiles) {
+    foreach ($rel in $plan.removeFiles) {
+      $item = [string]$rel
+      if ($item -and ($item -match '^[^\\/]+\.exe$') -and ($plan.files -notcontains $item) -and ($item -ne [string]$plan.newExeName) -and ($toRemove -notcontains $item)) {
+        $toRemove.Add($item)
+      }
+    }
+  }
+  foreach ($fallbackLegacy in @([string]$plan.oldExeName, 'Forkline-Preview.exe', 'forkline-git-editor.exe')) {
+    if ($fallbackLegacy -and ($plan.files -notcontains $fallbackLegacy) -and ($fallbackLegacy -ne [string]$plan.newExeName) -and ($toRemove -notcontains $fallbackLegacy)) {
+      $toRemove.Add($fallbackLegacy)
+    }
+  }
+
   $toBackup = [Collections.Generic.List[string]]::new()
-  foreach ($rel in $plan.files) { $toBackup.Add([string]$rel) }
-  if ($plan.oldExeName -and ($toBackup -notcontains [string]$plan.oldExeName)) {
-    $toBackup.Add([string]$plan.oldExeName)
+  foreach ($rel in $plan.files) {
+    $item = [string]$rel
+    if ($item -and ($toBackup -notcontains $item)) { $toBackup.Add($item) }
+  }
+  foreach ($rel in $toRemove) {
+    if ($toBackup -notcontains $rel) { $toBackup.Add($rel) }
   }
 
   foreach ($rel in $toBackup) {
@@ -451,7 +506,7 @@ try {
     if ([IO.File]::Exists($src)) {
       $bak = Resolve-SafePath $backupDir $rel
       Copy-AtomicWithRetry $src $bak
-      $saved.Add($rel)
+      [void]$saved.Add($rel)
     }
   }
 
@@ -462,11 +517,11 @@ try {
     $touched.Add([string]$rel)
   }
 
-  if ($plan.oldExeName -and ($plan.oldExeName -ne $plan.newExeName)) {
-    $oldPath = Resolve-SafePath $installDir ([string]$plan.oldExeName)
+  foreach ($rel in $toRemove) {
+    $oldPath = Resolve-SafePath $installDir $rel
     if ([IO.File]::Exists($oldPath)) {
       Remove-WithRetry $oldPath
-      $touched.Add([string]$plan.oldExeName)
+      $touched.Add($rel)
     }
   }
 

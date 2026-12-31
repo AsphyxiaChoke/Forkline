@@ -8,6 +8,7 @@ mod files;
 mod worktree;
 mod writes;
 mod git;
+pub mod git_editor;
 mod state;
 mod history;
 mod patch;

@@ -31,6 +31,9 @@ if (-not $cargoVersionMatch.Success -or $cargoVersionMatch.Groups[1].Value -ne $
   throw "Version mismatch between src-tauri/Cargo.toml and tauri.conf.json ($version)."
 }
 
+$cargoBinMatch = [regex]::Match($cargoToml, '(?m)^name\s*=\s*"([^"]+)"')
+$cargoBinName = if ($cargoBinMatch.Success) { $cargoBinMatch.Groups[1].Value } else { "forkline-preview" }
+
 if (-not $OutputDir) {
   $OutputDir = Join-Path $repoRoot "dist\tauri-portable"
 }
@@ -50,6 +53,8 @@ $cargoArgs = @(
   "--release",
   "--locked",
   "--workspace",
+  "--features",
+  "portable-default",
   "--manifest-path",
   $manifestPath
 )
@@ -57,33 +62,30 @@ if ($Offline) {
   $cargoArgs += "--offline"
 }
 
-Write-Host "Building Forkline Rust desktop v$version (no Node.js required)..."
+Write-Host "Building Forkline single-file Rust portable desktop v$version (--features portable-default, no Node.js required)..."
 & cargo @cargoArgs
 if ($LASTEXITCODE -ne 0) {
   throw "cargo build failed with exit code $LASTEXITCODE"
 }
 
 $releaseDir = Join-Path $resolvedTargetDir "release"
-$mainSource = Join-Path $releaseDir "Forkline.exe"
+$mainSource = Join-Path $releaseDir "$cargoBinName.exe"
 if (-not (Test-Path -LiteralPath $mainSource -PathType Leaf)) {
-  $mainSource = Join-Path $releaseDir "forkline-preview.exe"
+  $mainSource = Join-Path $releaseDir "Forkline.exe"
 }
-$editorSource = Join-Path $releaseDir "forkline-git-editor.exe"
 
-foreach ($required in @($mainSource, $editorSource)) {
-  if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
-    throw "Required compiled executable not found: $required"
-  }
-  $header = [byte[]]::new(2)
-  $stream = [IO.File]::OpenRead($required)
-  try {
-    $readCount = $stream.Read($header, 0, 2)
-  } finally {
-    $stream.Dispose()
-  }
-  if ($readCount -ne 2 -or $header[0] -ne 0x4D -or $header[1] -ne 0x5A) {
-    throw "Compiled executable is missing a valid PE (MZ) header: $required"
-  }
+if (-not (Test-Path -LiteralPath $mainSource -PathType Leaf)) {
+  throw "Required compiled executable not found: $mainSource"
+}
+$header = [byte[]]::new(2)
+$stream = [IO.File]::OpenRead($mainSource)
+try {
+  $readCount = $stream.Read($header, 0, 2)
+} finally {
+  $stream.Dispose()
+}
+if ($readCount -ne 2 -or $header[0] -ne 0x4D -or $header[1] -ne 0x5A) {
+  throw "Compiled executable is missing a valid PE (MZ) header: $mainSource"
 }
 
 $stageDir = Join-Path $OutputDir "Forkline"
@@ -100,18 +102,11 @@ Remove-Item -LiteralPath $shaPath -Force -ErrorAction SilentlyContinue
 
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 Copy-Item -LiteralPath $mainSource -Destination (Join-Path $stageDir "Forkline.exe") -Force
-Copy-Item -LiteralPath $editorSource -Destination (Join-Path $stageDir "forkline-git-editor.exe") -Force
 
-$markerJson = (@{
-  mode = "portable"
-  kind = "rust-portable"
-  version = $version
-} | ConvertTo-Json -Compress) + "`n"
-[IO.File]::WriteAllText(
-  (Join-Path $stageDir "forkline-portable.json"),
-  $markerJson,
-  [Text.UTF8Encoding]::new($false)
-)
+$stagedItems = @(Get-ChildItem -LiteralPath $stageDir -Force)
+if ($stagedItems.Count -ne 1 -or $stagedItems[0].Name -cne "Forkline.exe") {
+  throw "Portable stage directory must contain only 'Forkline.exe', found: $($stagedItems.Name -join ', ')"
+}
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory(
@@ -129,10 +124,8 @@ try {
   $archive.Dispose()
 }
 
-foreach ($expected in @("Forkline.exe", "forkline-git-editor.exe", "forkline-portable.json")) {
-  if ($entries -cnotcontains $expected) {
-    throw "Portable ZIP is missing required entry: $expected"
-  }
+if ($entries.Count -ne 1 -or $entries[0] -cne "Forkline.exe") {
+  throw "Portable ZIP must contain exactly 1 entry named 'Forkline.exe', found ($($entries.Count)): $($entries -join ', ')"
 }
 
 $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -148,5 +141,6 @@ try {
 $zipSize = (Get-Item -LiteralPath $zipPath).Length
 Write-Host "Portable Dir: $stageDir"
 Write-Host "Portable ZIP: $zipPath ($zipSize bytes)"
+Write-Host "ZIP Entries: $($entries -join ', ')"
 Write-Host "SHA256: $hash"
 Write-Host "Checksum File: $shaPath"

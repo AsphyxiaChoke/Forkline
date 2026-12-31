@@ -8,6 +8,13 @@ version = "1.1.0"
 edition = "2021"
 publish = false
 
+[features]
+default = []
+portable-default = [
+    "forkline-backend/portable-default",
+    "forkline-repo-reader/portable-default",
+]
+
 [build-dependencies]
 tauri-build = "2"
 

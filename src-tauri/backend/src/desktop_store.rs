@@ -35,6 +35,9 @@ pub const RECENT_REPOSITORIES_FILE: &str = "desktop-recent-repositories.json";
 pub const ZOOM_FILE: &str = "desktop-preferences.json";
 pub const WINDOW_STATE_FILE: &str = "desktop-window-state.json";
 pub const PORTABLE_MARKER_FILE: &str = "forkline-portable.json";
+pub const PORTABLE_ENV: &str = "FORKLINE_PORTABLE";
+pub const DATA_DIR_ENV: &str = "FORKLINE_DATA_DIR";
+pub const DEFAULT_PORTABLE: bool = cfg!(feature = "portable-default");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDirs {
@@ -61,22 +64,104 @@ impl DataDirs {
     }
 }
 
-pub fn resolve_data_dir_from(
+struct PortableMarkerConfig {
+    portable: bool,
+    data_dir: Option<PathBuf>,
+}
+
+fn parse_bool_env(value: Option<&str>) -> Option<bool> {
+    let trimmed = value?.trim();
+    if trimmed == "1" || trimmed.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if trimmed == "0" || trimmed.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn resolve_custom_data_dir(raw: &str, exe_dir: &Path) -> PathBuf {
+    let candidate = PathBuf::from(raw);
+    if candidate.is_absolute() {
+        candidate
+    } else {
+        exe_dir.join(candidate)
+    }
+}
+
+fn read_portable_marker(exe_dir: &Path) -> Option<PortableMarkerConfig> {
+    let candidates = [
+        exe_dir.join(PORTABLE_MARKER_FILE),
+        exe_dir.join("resources").join(PORTABLE_MARKER_FILE),
+    ];
+    let marker_path = candidates.into_iter().find(|p| p.is_file())?;
+    let Ok(bytes) = fs::read(marker_path) else {
+        return Some(PortableMarkerConfig {
+            portable: true,
+            data_dir: None,
+        });
+    };
+    let Ok(parsed) = serde_json::from_slice::<Value>(&bytes) else {
+        return Some(PortableMarkerConfig {
+            portable: true,
+            data_dir: None,
+        });
+    };
+    let portable = if let Some(flag) = parsed.get("portable").and_then(Value::as_bool) {
+        flag
+    } else if let Some(mode) = parsed.get("mode").and_then(Value::as_str) {
+        let normalized = mode.trim();
+        !(normalized.eq_ignore_ascii_case("installed")
+            || normalized.eq_ignore_ascii_case("nsis")
+            || normalized.eq_ignore_ascii_case("standard"))
+    } else {
+        true
+    };
+    let data_dir = parsed
+        .get("dataDir")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|raw| resolve_custom_data_dir(raw, exe_dir));
+    Some(PortableMarkerConfig { portable, data_dir })
+}
+
+pub fn resolve_data_dir_with(
     exe_dir: Option<&Path>,
     appdata: Option<&Path>,
     portable_env: Option<&str>,
+    data_dir_env: Option<&str>,
+    default_portable: bool,
 ) -> DataDirs {
-    let env_portable = portable_env
-        .map(str::trim)
-        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-    let marker_portable = exe_dir.is_some_and(|dir| {
-        dir.join(PORTABLE_MARKER_FILE).is_file()
-            || dir.join("resources").join(PORTABLE_MARKER_FILE).is_file()
-            || dir.join("data").is_dir()
-    });
-    let portable = env_portable || marker_portable;
+    let marker = exe_dir.and_then(read_portable_marker);
+    let env_portable = parse_bool_env(portable_env);
+    let portable = if let Some(flag) = env_portable {
+        flag
+    } else if let Some(ref cfg) = marker {
+        cfg.portable
+    } else {
+        default_portable
+    };
 
-    let data_dir = if portable {
+    let env_data_dir = data_dir_env
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|raw| match exe_dir {
+            Some(dir) => resolve_custom_data_dir(raw, dir),
+            None => PathBuf::from(raw),
+        });
+
+    let marker_data_dir = if portable {
+        marker.and_then(|cfg| cfg.data_dir)
+    } else {
+        None
+    };
+
+    let data_dir = if let Some(dir) = env_data_dir {
+        dir
+    } else if let Some(dir) = marker_data_dir {
+        dir
+    } else if portable {
         if let Some(dir) = exe_dir {
             dir.join("data")
         } else if let Some(dir) = appdata {
@@ -100,16 +185,27 @@ pub fn resolve_data_dir_from(
     }
 }
 
+pub fn resolve_data_dir_from(
+    exe_dir: Option<&Path>,
+    appdata: Option<&Path>,
+    portable_env: Option<&str>,
+) -> DataDirs {
+    resolve_data_dir_with(exe_dir, appdata, portable_env, None, DEFAULT_PORTABLE)
+}
+
 pub fn resolve_data_dir() -> DataDirs {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-    let portable_env = std::env::var("FORKLINE_PORTABLE").ok();
-    resolve_data_dir_from(
+    let portable_env = std::env::var(PORTABLE_ENV).ok();
+    let data_dir_env = std::env::var(DATA_DIR_ENV).ok();
+    resolve_data_dir_with(
         exe_dir.as_deref(),
         appdata.as_deref(),
         portable_env.as_deref(),
+        data_dir_env.as_deref(),
+        DEFAULT_PORTABLE,
     )
 }
 
@@ -615,25 +711,103 @@ mod tests {
     }
 
     #[test]
-    fn resolve_data_dir_supports_portable_markers_and_installed_appdata() {
+    fn resolve_data_dir_supports_portable_default_markers_and_env_overrides() {
         let dir = TempDir::new("resolve");
         let exe = dir.0.join("bin");
         let appdata = dir.0.join("appdata");
         fs::create_dir_all(&exe).expect("exe dir");
 
-        let installed = resolve_data_dir_from(Some(&exe), Some(&appdata), None);
+        // 1. 默认非便携构建（NSIS 安装版）：无 marker 时走 %APPDATA%\forkline；即便同目录已存在 data/ 也不得误切便携模式。
+        let installed = resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, false);
         assert!(!installed.portable);
         assert_eq!(installed.data_dir, appdata.join("forkline"));
         assert_eq!(installed.webview2_dir, appdata.join("forkline").join("webview2"));
 
-        let env_portable = resolve_data_dir_from(Some(&exe), Some(&appdata), Some("1"));
+        fs::create_dir_all(exe.join("data")).expect("preexisting local data dir");
+        let installed_with_local_data =
+            resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, false);
+        assert!(!installed_with_local_data.portable);
+        assert_eq!(installed_with_local_data.data_dir, appdata.join("forkline"));
+        assert_eq!(
+            installed_with_local_data.webview2_dir,
+            appdata.join("forkline").join("webview2")
+        );
+        fs::remove_dir(exe.join("data")).expect("remove local data dir");
+
+        // 2. portable-default 构建：空目录且无 forkline-portable.json 自动进入便携模式 (<exe_dir>/data)。
+        let portable_default = resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, true);
+        assert!(portable_default.portable);
+        assert_eq!(portable_default.data_dir, exe.join("data"));
+        assert_eq!(portable_default.webview2_dir, exe.join("data").join("webview2"));
+
+        // 3. 当前编译特性与 resolve_data_dir_from 保持一致。
+        let compiled_default = resolve_data_dir_from(Some(&exe), Some(&appdata), None);
+        assert_eq!(compiled_default.portable, DEFAULT_PORTABLE);
+
+        // 4. FORKLINE_PORTABLE=1 / 0 显式覆盖编译期默认值。
+        let env_portable = resolve_data_dir_with(Some(&exe), Some(&appdata), Some("1"), None, false);
         assert!(env_portable.portable);
         assert_eq!(env_portable.data_dir, exe.join("data"));
 
-        fs::write(exe.join(PORTABLE_MARKER_FILE), b"{}").expect("marker");
-        let marker_portable = resolve_data_dir_from(Some(&exe), Some(&appdata), None);
-        assert!(marker_portable.portable);
-        assert_eq!(marker_portable.data_dir, exe.join("data"));
+        let env_disable = resolve_data_dir_with(Some(&exe), Some(&appdata), Some("0"), None, true);
+        assert!(!env_disable.portable);
+        assert_eq!(env_disable.data_dir, appdata.join("forkline"));
+
+        // 5. FORKLINE_DATA_DIR 环境变量最高优先级覆盖数据目录（支持绝对与相对路径）。
+        let custom_env_abs = dir.0.join("custom-env-data");
+        let env_dir = resolve_data_dir_with(
+            Some(&exe),
+            Some(&appdata),
+            None,
+            Some(&custom_env_abs.to_string_lossy()),
+            true,
+        );
+        assert!(env_dir.portable);
+        assert_eq!(env_dir.data_dir, custom_env_abs);
+        assert_eq!(env_dir.webview2_dir, custom_env_abs.join("webview2"));
+
+        // 6. 同目录已有 forkline-portable.json 支持自定义 dataDir 与 portable: false/true 显式覆盖。
+        fs::write(
+            exe.join(PORTABLE_MARKER_FILE),
+            br#"{"portable": true, "dataDir": "profile-data"}"#,
+        )
+        .expect("marker custom dataDir");
+        let marker_custom = resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, false);
+        assert!(marker_custom.portable);
+        assert_eq!(marker_custom.data_dir, exe.join("profile-data"));
+
+        fs::write(exe.join(PORTABLE_MARKER_FILE), br#"{"portable": false}"#)
+            .expect("marker portable false");
+        let marker_disabled = resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, true);
+        assert!(!marker_disabled.portable);
+        assert_eq!(marker_disabled.data_dir, appdata.join("forkline"));
+
+        // portable: false 或 mode: "installed" 同时含 dataDir 时必须屏蔽 marker dataDir 并回落 %APPDATA%\forkline。
+        fs::write(
+            exe.join(PORTABLE_MARKER_FILE),
+            br#"{"portable": false, "dataDir": "profile-data"}"#,
+        )
+        .expect("marker portable false with dataDir");
+        let marker_disabled_with_dir =
+            resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, true);
+        assert!(!marker_disabled_with_dir.portable);
+        assert_eq!(marker_disabled_with_dir.data_dir, appdata.join("forkline"));
+
+        fs::write(
+            exe.join(PORTABLE_MARKER_FILE),
+            br#"{"mode": "installed", "dataDir": "profile-data"}"#,
+        )
+        .expect("marker mode installed with dataDir");
+        let marker_installed_with_dir =
+            resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, true);
+        assert!(!marker_installed_with_dir.portable);
+        assert_eq!(marker_installed_with_dir.data_dir, appdata.join("forkline"));
+
+        // 7. 旧版空 {} marker 仍向后兼容启用便携模式。
+        fs::write(exe.join(PORTABLE_MARKER_FILE), b"{}").expect("legacy marker");
+        let marker_legacy = resolve_data_dir_with(Some(&exe), Some(&appdata), None, None, false);
+        assert!(marker_legacy.portable);
+        assert_eq!(marker_legacy.data_dir, exe.join("data"));
     }
 
     #[test]
