@@ -12270,3 +12270,35 @@ Remove-Item -LiteralPath 'tests/helpers/layout-drag.js','docs/ISSUE_3_DRAG_PERFO
 - tests/git-api.test.js：纳入对应回归测试或发布契约修正。
 - tests/installer-package.test.js：纳入对应回归测试或发布契约修正。
 - tests/layout-ui.test.js：纳入对应回归测试或发布契约修正。
+
+## 2026-12-31 - Task: 交付 v1.0.0 标签对应的 Rust 桌面程序
+### What was done
+- 从独立、干净的 v1.0.0 标签检出目录构建桌面版，替换本地交付目录。新增 GitHub 附件 Forkline-v1.0.0-windows-x64-rust.zip 及校验文件，原 rust-preview 附件标明内部版本 0.4.24。
+- 更新下载和升级说明，区分 Rust、Electron 和 Web 入口。已发布的产品标签仍指向 affa360。
+### Testing
+- Cargo 1.93.0 按 Cargo.lock 离线运行 Rust 工作区 release 测试 5/5，按标签打包成功。两份 EXE 从 ZIP 解压后与构建目录逐个比对 SHA-256 一致，Windows 文件版本和运行时接口均为 1.0.0。
+- 在解压副本和中文路径本地交付目录用独立 WebView2 配置验证新版仓库入口、确认的推送目标、子模块保护、拒绝合并补丁和分支文件重名读取。预占 15177 后无连接，主进程无监听，无 Node 子进程。首次测试退出码 1，改为对主窗口发送关闭消息后两次退出码均为 0，子进程全部退出。
+- GitHub 附件与本地 ZIP 的 SHA-256 均为 a4ea3d9abe6403ec2c8bcec5b50ae277226fb295d7ac9ca9bf11048712ed41e2。安装版工作流 52906903122 第 2 次执行通过，含 451 项自动测试、Chromium 和 Electron 专项。
+### Notes
+- docs/RELEASE_v1.0.0.md：补充新版 Rust 下载、前端更新和各包使用说明。
+- dist/tauri-preview/Forkline-Preview/Forkline-Preview.exe：替换为标签构建的主程序。
+- dist/tauri-preview/Forkline-Preview/forkline-git-editor.exe：配套历史编辑助手。
+- dist/tauri-preview/Forkline-Preview-windows-x64.zip：保留原本地启动路径并更新压缩包。
+- progress.md：追加本次交付验证记录。
+- 回滚点：关闭程序后将当前 dist/tauri-preview 改名保存，再将 C:\Users\Administrator\AppData\Local\Temp\forkline-release-build-v1.0.0\verified\pre-version 复制回原目录。源码说明可在干净工作区用 git restore --source=affa360 -- docs/RELEASE_v1.0.0.md 恢复，已发布标签保持不动。
+
+## 2026-12-31 - Task: 修复 v1.0.0 独立 Web 包构建
+### What was done
+- Web 包改用 .NET ZipFile 以 UTF-8 保存文件名。打包后重新打开 ZIP，检查中文文档路径、Git 数据、启动器、运行时和许可证。
+- 发布脚本从 main 执行，产品仍取自 v1.0.0 标签的 affa360，保留独立 Web 版的 Git 更新方式。
+### Testing
+- 发布工作流 52906903119 的两次执行均在 tar.exe 压缩阶段失败。旧方式在本机复现了中文文档名解码错误，远端日志未给出更具体的原因。
+- node --test tests/portable-runtime.test.js tests/installer-package.test.js 通过 5/5。使用已下载的官方 Node.js 24.13.0 压缩包运行校验、打包及解压步骤，通过 SHA-256、docs/Tauri桌面预览版.md、.git/HEAD 和工作区检查。
+- 用解压出的 runtime/node.exe 启动独立回环端口服务，以本地模拟源响应更新查询。首页包含新版仓库入口，版本接口返回 1.0.0，打开随包仓库后分支为 main、HEAD 为 affa360、文件改动为零。发送关闭消息后退出码为 0，Git 工作区仍干净。
+### Notes
+- scripts/build-portable.ps1：固定 ZIP 文件名编码并核对压缩包内容。
+- tests/portable-runtime.test.js：更新压缩方式、编码和路径校验断言。
+- docs/PACKAGING.md：同步 Web 归档校验步骤与 Rust 桌面版下载说明。
+- docs/RELEASE_v1.0.0.md：说明各个发布包的使用入口及验证范围。
+- progress.md：追加本次 Web 包构建及运行验证记录。
+- 回滚点为 affa360。可在干净工作区执行 git restore --source=affa360 -- scripts/build-portable.ps1 tests/portable-runtime.test.js docs/PACKAGING.md 恢复打包方式并提交，保留发布记录和已发布标签。

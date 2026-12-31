@@ -72,7 +72,9 @@ test("portable release build preserves Git updates and verifies bundled Node", (
   assert.match(buildScript, /\.git\\info\\exclude/);
   assert.match(buildScript, /\/runtime\//);
   assert.match(buildScript, /Forkline\.cmd/);
-  assert.match(buildScript, /tar\.exe -a -c -f/);
+  assert.match(buildScript, /ZipFile\]::CreateFromDirectory\(\s*\$packageDirectory, \$zipPath, \[IO\.Compression\.CompressionLevel\]::Optimal, \$true, \[Text\.Encoding\]::UTF8/);
+  assert.match(buildScript, /ZipFile\]::OpenRead\(\$zipPath\)/);
+  assert.match(buildScript, /\$packageName\/docs\/\$\(\$_\.Name\)/);
   assert.match(buildScript, /\$packageName\/\.git\/HEAD/);
   assert.match(buildScript, /\$packageName = "Forkline-\$ReleaseTag-windows-x64-web"/);
   assert.match(workflow, /release:\s*\n\s*types: \[published\]/);

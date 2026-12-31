@@ -1,14 +1,17 @@
 # Forkline Windows 发布包
 
-v0.4.23 起使用以下三种发布包。v0.4.22 及以前的 `*-portable.zip` 是 Web 包，已有附件和标签不改名、不覆盖。
+v1.0.0 增加 Rust 桌面版。v0.4.22 及以前的 `*-portable.zip` 是 Web 包，已有附件和标签不改名、不覆盖。
 
 | 类型 | 文件 | 启动 / 更新 |
 | --- | --- | --- |
+| Rust 桌面版 | `Forkline-v<version>-windows-x64-rust.zip` | 解压后运行 Forkline-Preview.exe，连同历史编辑助手一起升级 |
 | Electron 安装版 | `Forkline-Setup-<version>-windows-x64.exe` | 安装后运行；electron-updater / NSIS |
 | Electron 绿色版（免安装） | `Forkline-v<version>-windows-x64-portable.zip` | 解压运行 Forkline.exe；ZIP 替换 |
 | Web 包 | `Forkline-v<version>-windows-x64-web.zip` | Forkline.cmd；Git 快进 |
 
-三种包均要求系统提供 Git。GitHub 自动生成的 Source code ZIP 仍是源码快照。
+各版本均要求系统提供 Git。GitHub 自动生成的 Source code ZIP 仍是源码快照。
+
+Rust 包按[桌面版说明](Tauri桌面预览版.md)从干净的产品标签构建。核对主程序文件版本、设置页版本与标签一致后，按上表命名 ZIP 并生成同名 `.sha256`。v1.0.0 以 `*-rust.zip` 为准，早期的 `*-rust-preview.zip` 对应 0.4.24。
 
 ## Web 便携包
 
@@ -55,7 +58,7 @@ PORTABLE-INFO.txt
 2. 在临时目录创建该 Tag 的浅层 Git 仓库，并把本地分支固定为 `main`。
 3. 下载固定 Node.js Windows x64 ZIP，并按官方 `SHASUMS256.txt` 校验 SHA256。
 4. 写入便携运行时和启动器，确认 Git 工作区仍干净。
-5. 使用 `tar.exe` 创建包含隐藏 `.git` 的 ZIP，并生成 ZIP SHA256 文件。
+5. 使用 .NET ZipFile 以 UTF-8 写入 ZIP 路径，保留包的顶层目录和隐藏的 `.git`。重新读取压缩包，核对启动文件、运行时及文档文件名，再生成 ZIP SHA256 文件。
 
 ### Release 自动构建
 

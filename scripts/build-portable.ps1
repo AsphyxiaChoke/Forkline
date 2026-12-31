@@ -158,23 +158,29 @@ try {
 
   Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $checksumPath -Force -ErrorAction SilentlyContinue
-  & tar.exe -a -c -f $zipPath -C $tempRoot $packageName
-  if ($LASTEXITCODE -ne 0) {
-    throw "Failed to create the portable ZIP archive."
-  }
-
-  $archiveEntries = @(& tar.exe -t -f $zipPath) | ForEach-Object { $_.Replace("\", "/") }
-  if ($LASTEXITCODE -ne 0) {
-    throw "Failed to inspect the portable ZIP archive."
+  # 固定 ZIP 路径编码，避免中文文件名受构建机系统代码页影响。
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::CreateFromDirectory(
+    $packageDirectory, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true, [Text.Encoding]::UTF8
+  )
+  $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+  try {
+    $archiveEntries = $archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") }
+  } finally {
+    $archive.Dispose()
   }
   $requiredEntries = @(
     "$packageName/.git/HEAD",
     "$packageName/runtime/node.exe",
+    "$packageName/runtime/NODE-LICENSE.txt",
+    "$packageName/PORTABLE-INFO.txt",
     "$packageName/Forkline.cmd",
     "$packageName/server.js"
   )
+  $requiredEntries += Get-ChildItem -LiteralPath (Join-Path $packageDirectory "docs") -File |
+    ForEach-Object { "$packageName/docs/$($_.Name)" }
   foreach ($entry in $requiredEntries) {
-    if ($archiveEntries -notcontains $entry) {
+    if ($archiveEntries -cnotcontains $entry) {
       throw "Portable ZIP is missing $entry"
     }
   }
