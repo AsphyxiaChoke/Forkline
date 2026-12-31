@@ -14,7 +14,13 @@ fn changes(text:&str) -> Vec<Value> {
     for line in text.lines() {
         let f:Vec<_> = line.split('\t').collect();
         if f.len()<2 {continue;}
-        let state = match f[0].get(..1) { Some(c @ ("A"|"D"|"R"|"C"))=>c,_=>"M" };
+        let state = match f[0].as_bytes().first() {
+            Some(b'A') => "A",
+            Some(b'D') => "D",
+            Some(b'R') => "R",
+            Some(b'C') => "C",
+            _ => "M",
+        };
         rows.push(json!({"state":state,"extra":f[0],"file":f.last(),"previousFile":if f.len()>2 {f[1]} else {""}}));
     }
     rows

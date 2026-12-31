@@ -168,7 +168,7 @@ fn gbk_file_line_and_hunk_staging_preserves_exact_bytes_in_git_index() {
     }));
     assert_eq!(staged_line["ok"], true, "{staged_line}");
 
-    let mut expected_after_line = initial.clone();
+    let mut expected_after_line = initial;
     expected_after_line.extend_from_slice(line3);
     expected_after_line.push(b'\n');
     let index_bytes = run_git(&repo, &["cat-file", "blob", ":gbk.txt"]);
@@ -313,7 +313,7 @@ fn concurrent_reads_during_write_and_repo_switch_never_return_inconsistent_state
             }));
             if resp.get("error").is_none() {
                 assert_eq!(
-                    resp["repo"]["path"].as_str().map(|s| s.to_lowercase()),
+                    resp["repo"]["path"].as_str().map(str::to_lowercase),
                     Some(ra.0.to_string_lossy().to_lowercase())
                 );
             } else {
@@ -333,7 +333,7 @@ fn concurrent_reads_during_write_and_repo_switch_never_return_inconsistent_state
     }));
     assert!(switched.get("error").is_none(), "{switched}");
     assert_eq!(
-        switched["repo"]["path"].as_str().map(|s| s.to_lowercase()),
+        switched["repo"]["path"].as_str().map(str::to_lowercase),
         Some(repo_b.0.to_string_lossy().to_lowercase())
     );
 

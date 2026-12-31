@@ -758,21 +758,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         if let Some(path) = forwarded_repo {
-            let emitted = if listener_runtime.repo_listener_ready.load(Ordering::Acquire) {
-                app_opt
-                    .as_ref()
-                    .and_then(|app| {
-                        app.emit_to(
-                            EventTarget::labeled(MAIN_LABEL),
-                            EVENT_OPEN_REPOSITORY,
-                            &path,
-                        )
-                        .ok()
-                    })
-                    .is_some()
-            } else {
-                false
-            };
+            let emitted = listener_runtime.repo_listener_ready.load(Ordering::Acquire)
+                && app_opt.as_ref().is_some_and(|app| {
+                    app.emit_to(
+                        EventTarget::labeled(MAIN_LABEL),
+                        EVENT_OPEN_REPOSITORY,
+                        &path,
+                    )
+                    .is_ok()
+                });
             if !emitted {
                 listener_runtime.pending_repo.set(path);
             }

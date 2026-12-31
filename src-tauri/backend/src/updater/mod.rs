@@ -2067,8 +2067,7 @@ mod tests {
             &dir.0.join("backup-v3"),
             Some("Forkline.exe"),
         )
-        .err()
-        .expect("locked second file must fail and trigger rollback");
+        .expect_err("locked second file must fail and trigger rollback");
         assert!(fail_err.contains("自动回滚"), "unexpected error: {fail_err}");
 
         drop(locked_editor);

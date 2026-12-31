@@ -52,11 +52,10 @@ fn normalized_dir_key(path: &Path) -> String {
 /// 对齐 electron/startup-repository.js：去首尾引号，支持含空格/中文路径。
 pub fn normalize_argument(value: &str) -> &str {
     let trimmed = value.trim();
-    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
-        &trimmed[1..trimmed.len() - 1]
-    } else {
-        trimmed
-    }
+    trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(trimmed)
 }
 
 /// 从命令行参数中提取首个合法仓库目录，跳过 argv[0]、选项参数及自身程序目录。

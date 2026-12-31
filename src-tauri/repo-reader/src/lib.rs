@@ -610,7 +610,7 @@ mod tests {
 
     #[test]
     fn parse_index_sorts_multi_stage_conflict_entries() {
-        let raw = "100644 bbb 3\tconflict.txt\0100644 aaa 1\tconflict.txt\0100644 ccc 2\tconflict.txt\0";
+        let raw = "100644 bbb 3\tconflict.txt\x00100644 aaa 1\tconflict.txt\x00100644 ccc 2\tconflict.txt\0";
         let parsed = worktree::parse_index(vec![raw.to_owned()]);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0][0], "conflict.txt");
@@ -620,7 +620,7 @@ mod tests {
     #[test]
     fn parse_log_extracts_lanes_and_rejects_empty_colors() {
         assert!(parse_log(String::new(), vec![]).is_err());
-        let raw = "| * \01234567890abcdef\01234567\0作者\01 hour ago\0修复\0HEAD -> main\0abcdef0 1111111\n|/\n";
+        let raw = "| * \x001234567890abcdef\x001234567\0作者\x001 hour ago\0修复\0HEAD -> main\0abcdef0 1111111\n|/\n";
         let commits = parse_log(raw.to_owned(), vec!["#111".into(), "#222".into()]).expect("parse log");
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].lane, 1);
