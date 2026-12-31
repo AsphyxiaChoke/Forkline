@@ -15,8 +15,6 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -55,6 +53,9 @@ jobs:
           }
 
       - name: Run Rust workspace tests
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
 
       - name: Run Clippy with warnings denied

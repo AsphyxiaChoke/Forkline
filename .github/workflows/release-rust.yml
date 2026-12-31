@@ -22,8 +22,6 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - name: Resolve release tag
         id: release
@@ -73,6 +71,9 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Run Rust workspace tests
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
 
       - name: Run Clippy with warnings denied
