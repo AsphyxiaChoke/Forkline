@@ -282,10 +282,9 @@ fn parse_iso_timestamp_ms(raw: &str) -> Option<i64> {
     } else if !rest.is_empty() {
         let (sign, tz) = if let Some(t) = rest.strip_prefix('+') {
             (1i64, t)
-        } else if let Some(t) = rest.strip_prefix('-') {
-            (-1i64, t)
         } else {
-            return None;
+            let t = rest.strip_prefix('-')?;
+            (-1i64, t)
         };
         let (tz_h, tz_m) = if let Some((h, m)) = tz.split_once(':') {
             (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?)

@@ -667,8 +667,8 @@ async fn desktop_updater_install(
             cancel_file,
         } => {
             runtime.flush_window_state(&window);
-            if let Err(err) = std::fs::write(&apply_file, b"ready") {
-                let _ = std::fs::write(&cancel_file, b"cancel");
+            if let Err(err) = std::fs::write(apply_file, b"ready") {
+                let _ = std::fs::write(cancel_file, b"cancel");
                 let message = format!("无法通知便携版替换助手开始替换：{err}");
                 runtime.updater.record_apply_failure(&message, |failed| {
                     let _ = app.emit_to(

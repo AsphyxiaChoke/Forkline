@@ -216,8 +216,13 @@ fn create_job() -> Result<OwnedHandle> {
         let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if raw.is_null() { return Err(std::io::Error::last_os_error().to_string()); }
         let job = OwnedHandle::from_raw_handle(raw);
-        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+            BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+                LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         if SetInformationJobObject(raw, JobObjectExtendedLimitInformation,
             (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), size_of_val(&info) as u32) == 0 {
             return Err(std::io::Error::last_os_error().to_string());

@@ -108,7 +108,7 @@ impl Repo<'_> {
             }
             verify(r,b,"expectedUpstream")?;
         } else if op=="push" {
-            let r = list.iter().find(|r|r["name"]=="origin").or(list.first()).ok_or("当前仓库没有远端。请先添加远端仓库后再推送。")?;
+            let r = list.iter().find(|r|r["name"]=="origin").or_else(|| list.first()).ok_or("当前仓库没有远端。请先添加远端仓库后再推送。")?;
             if r["name"]!=b["expectedDefaultRemote"] {return Err("默认推送远端已经变化，请刷新后重新操作。".into());}
             verify(r,b,"expectedDefaultRemote")?;
         } else {return Err("当前分支没有 upstream，请先在同步页设置 upstream。".into());}
@@ -159,7 +159,7 @@ impl Repo<'_> {
             return Ok(output("已抓取远端"));
         }
         if matches!(op,"setUpstream"|"deleteRemoteBranch") {
-            let reference = name(b["ref"].as_str().or(b["upstream"].as_str()).unwrap_or(b.s("branch")))?;
+            let reference = name(b["ref"].as_str().or_else(|| b["upstream"].as_str()).unwrap_or_else(|| b.s("branch")))?;
             self.check_target(b,reference)?;
             if op=="setUpstream" {
                 self.git(&["branch","--set-upstream-to",reference])?;

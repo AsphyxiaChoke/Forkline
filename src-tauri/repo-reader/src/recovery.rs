@@ -119,7 +119,7 @@ impl Repo<'_> {
         if prune {
             let bound = |key:&str,max:u64| -> Result<u64> {
                 if b[key].is_null() || b[key]=="" {return Ok(0);}
-                b[key].as_u64().or_else(||b.s(key).parse().ok()).filter(|v|*v<=max).ok_or("恢复点保留规则不合法".into())
+                b[key].as_u64().or_else(||b.s(key).parse().ok()).filter(|v|*v<=max).ok_or_else(|| "恢复点保留规则不合法".to_owned())
             };
             let days = bound("keepDays",3650)?;
             let limit = bound("maxPerBranch",500)?;

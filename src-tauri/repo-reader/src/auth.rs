@@ -4,8 +4,13 @@ use url::Url;
 
 pub fn open_credentials() -> Result<Value> {
     let system = std::env::var_os("SystemRoot").ok_or("无法定位系统目录")?;
-    Command::new(PathBuf::from(system).join("System32/control.exe"))
-        .args(["/name","Microsoft.CredentialManager"]).spawn().map_err(|e|format!("无法打开 Windows 凭据管理器：{e}"))?;
+    let mut child = Command::new(PathBuf::from(system).join("System32/control.exe"))
+        .args(["/name", "Microsoft.CredentialManager"])
+        .spawn()
+        .map_err(|e| format!("无法打开 Windows 凭据管理器：{e}"))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(output("已打开 Windows 凭据管理器。Forkline 不会自动读取、修改或删除其中的凭据。"))
 }
 
@@ -107,7 +112,7 @@ impl Repo<'_> {
         let key = format!("{}:{}",self.path,json!(remotes));
         if !refresh {
             if let Some((previous,start,data)) = &self.host.lock_state().auth {
-                if previous==&key && start.elapsed().as_secs()<60 {
+                if *previous == key && start.elapsed().as_secs() < 60 {
                     let mut cached = data.clone();
                     cached["cached"] = json!(true);
                     return Ok(cached);

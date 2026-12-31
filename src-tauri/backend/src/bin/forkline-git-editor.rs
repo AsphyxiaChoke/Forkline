@@ -70,13 +70,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let edits: Vec<Edit> = serde_json::from_slice(&data)?;
         let (todo, messages) = plan(&fs::read_to_string(&file)?, &edits)?;
         // Git 依次请求每条说明，沿用同一个临时文件传递未使用的内容。
-        fs::write(&plan_path, serde_json::to_vec(&messages)?)?;
+        fs::write(plan_path, serde_json::to_vec(&messages)?)?;
         fs::write(file, todo)?;
     } else if action == "message" {
         let mut messages: VecDeque<String> = serde_json::from_slice(&data)?;
         let next = messages.pop_front().ok_or("没有匹配的提交说明")?;
         fs::write(file, next)?;
-        fs::write(&plan_path, serde_json::to_vec(&messages)?)?;
+        fs::write(plan_path, serde_json::to_vec(&messages)?)?;
     } else {
         return Err("未知历史编辑操作".into());
     }

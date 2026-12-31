@@ -169,7 +169,7 @@ mod tests {
             behind: 0,
         };
         let args = push_args(ok, "feat".into(), "origin/release".into(), vec!["origin".into()]).expect("push args");
-        assert_eq!(args, vec!["push", "--progress", "origin", "feat:release"]);
+        assert_eq!(args, ["push", "--progress", "origin", "feat:release"]);
     }
 
     #[test]
@@ -184,7 +184,7 @@ mod tests {
         .expect("lease args");
         assert_eq!(
             args,
-            vec![
+            [
                 "push",
                 "--progress",
                 "--force-with-lease=refs/heads/feat:abcdef1234567",

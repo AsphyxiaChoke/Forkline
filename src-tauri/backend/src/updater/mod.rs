@@ -2016,8 +2016,8 @@ mod tests {
         let new_editor = make_dummy_pe(b"NEW-EDITOR");
         let user_prefs = br#"{"version":1,"preferences":{"forkline-theme":"graphite"}}"#;
 
-        fs::write(install.join("Forkline-Preview.exe"), &old_main).expect("old main");
-        fs::write(install.join("forkline-git-editor.exe"), &old_editor).expect("old editor");
+        fs::write(install.join("Forkline-Preview.exe"), old_main).expect("old main");
+        fs::write(install.join("forkline-git-editor.exe"), old_editor).expect("old editor");
         fs::write(user_data.join("desktop-ui-preferences.json"), user_prefs).expect("user prefs");
 
         // 1. 非 PE 头必须被拒绝。
@@ -2050,8 +2050,8 @@ mod tests {
         // 3. 模拟中途替换失败（只读共享锁住第二个文件 forkline-git-editor.exe，备份可读但替换必失败）-> 验证自动回滚恢复 Forkline.exe！
         let v3_main = make_dummy_pe(b"V3-MAIN");
         let v3_editor = make_dummy_pe(b"V3-EDITOR");
-        fs::write(staging.join("Forkline.exe"), &v3_main).expect("v3 main");
-        fs::write(staging.join("forkline-git-editor.exe"), &v3_editor).expect("v3 editor");
+        fs::write(staging.join("Forkline.exe"), v3_main).expect("v3 main");
+        fs::write(staging.join("forkline-git-editor.exe"), v3_editor).expect("v3 editor");
         let payload_v3 = validate_staged_payload(&staging).expect("valid v3");
 
         // FILE_SHARE_READ = 1：允许备份读取，阻止重命名覆盖目标文件。
@@ -2137,8 +2137,8 @@ mod tests {
         let new_editor = make_dummy_pe(b"PS-NEW-EDITOR");
         let user_prefs = br#"{"version":1,"preferences":{"forkline-theme":"forest"}}"#;
 
-        fs::write(install.join("Forkline-Preview.exe"), &old_main).expect("old main");
-        fs::write(install.join("forkline-git-editor.exe"), &old_editor).expect("old editor");
+        fs::write(install.join("Forkline-Preview.exe"), old_main).expect("old main");
+        fs::write(install.join("forkline-git-editor.exe"), old_editor).expect("old editor");
         fs::write(data_dir.join("desktop-ui-preferences.json"), user_prefs).expect("user prefs");
         fs::write(staging.join("Forkline.exe"), &new_main).expect("new main");
         fs::write(staging.join("forkline-git-editor.exe"), &new_editor).expect("new editor");
@@ -2200,8 +2200,8 @@ mod tests {
         let _ = fs::remove_file(&result_file);
         let v2_main = make_dummy_pe(b"PS-V2-MAIN");
         let v2_editor = make_dummy_pe(b"PS-V2-EDITOR");
-        fs::write(staging.join("Forkline.exe"), &v2_main).expect("v2 main");
-        fs::write(staging.join("forkline-git-editor.exe"), &v2_editor).expect("v2 editor");
+        fs::write(staging.join("Forkline.exe"), v2_main).expect("v2 main");
+        fs::write(staging.join("forkline-git-editor.exe"), v2_editor).expect("v2 editor");
 
         let locked_editor = fs::OpenOptions::new()
             .read(true)
@@ -2242,7 +2242,7 @@ mod tests {
         drop(locked_editor);
 
         let fail_result: Value =
-            serde_json::from_slice(&fs::read(&result_file).expect("read fail result"))
+            serde_json::from_slice(&fs::read(result_file).expect("read fail result"))
                 .expect("parse fail result");
         assert_eq!(fail_result["state"], "error", "expected error: {fail_result}");
         assert_eq!(fail_result["rollbackState"], "complete", "expected rollback: {fail_result}");

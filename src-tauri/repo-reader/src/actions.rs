@@ -131,7 +131,7 @@ pub fn label(action:&str) -> &str {
 }
 
 fn target_folder(b:&Value) -> Result<&str> {
-    let value = b["targetPath"].as_str().unwrap_or(b.s("path")).trim();
+    let value = b["targetPath"].as_str().unwrap_or_else(|| b.s("path")).trim();
     let path = Path::new(value);
     if !path.is_absolute() || !path.parent().is_some_and(Path::is_dir) || path.file_name().is_none() {
         return Err("请选择上级目录存在的本机绝对路径。".into());
@@ -151,7 +151,7 @@ impl Repo<'_> {
             let log = self.at("").git(&["init",path])?;
             json!({"ok":true,"output":format!("初始化仓库完成\n位置：{path}"),"initializedPath":path,"gitOutput":log})
         } else {
-            let url = sync::remote_url(b["url"].as_str().unwrap_or(b.s("source")))?;
+            let url = sync::remote_url(b["url"].as_str().unwrap_or_else(|| b.s("source")))?;
             let log = self.at("").git(&["clone","--progress","--",url,path])?;
             json!({"ok":true,"output":format!("克隆完成\n位置：{path}"),"clonedPath":path,"gitOutput":log})
         };
@@ -395,7 +395,7 @@ impl Repo<'_> {
     }
 
     fn local_branch(&self,entry:&Value) -> Result<String> {
-        let branch = name(entry["branch"].as_str().unwrap_or(entry.s("name")))?;
+        let branch = name(entry["branch"].as_str().unwrap_or_else(|| entry.s("name")))?;
         let sha = self.resolve_commit(&format!("refs/heads/{branch}"))?;
         if !sha.starts_with(oid(entry.s("sha"))?) {return Err(format!("本地分支 {branch} 已经变化，请刷新分支列表后重新选择。"));}
         Ok(branch.into())
@@ -504,7 +504,7 @@ impl Repo<'_> {
                 result["ref"]=json!(reference);
             }
             "openWorktree"=>{
-                let path = b["path"].as_str().unwrap_or(b.s("targetPath"));
+                let path = b["path"].as_str().unwrap_or_else(|| b.s("targetPath"));
                 if !self.trees(false)?.0.iter().any(|v|normalized(v.s("path"))==normalized(path)) {return Err("工作树列表已经变化，请刷新后再试。".into());}
                 result["state"]=self.open(path,false)?;
                 return Ok(result);

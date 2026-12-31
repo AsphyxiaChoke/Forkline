@@ -132,7 +132,7 @@ fn gbk_file_line_and_hunk_staging_preserves_exact_bytes_in_git_index() {
     modified.push(b'\n');
     modified.extend_from_slice(line4);
     modified.push(b'\n');
-    fs::write(&gbk_file, &modified).unwrap();
+    fs::write(gbk_file, &modified).unwrap();
 
     // 1) worktree-diff 前端展示行应正确解码为中文，不含 U+FFFD。
     let diff = desktop.request(json!({
@@ -147,7 +147,7 @@ fn gbk_file_line_and_hunk_staging_preserves_exact_bytes_in_git_index() {
         .filter(|r| r["type"] == "add")
         .filter_map(|r| r["text"].as_str())
         .collect();
-    assert_eq!(added_texts, vec!["+第三行", "+第四行"]);
+    assert_eq!(added_texts, ["+第三行", "+第四行"]);
 
     // 2) 仅按行暂存 “第三行”（lineIndex=2，紧跟在两条 ctx 行之后）。
     let wt = worktree(&desktop, &repo);
@@ -256,9 +256,9 @@ fn gbk_commit_message_decodes_cleanly_in_history_and_commit_details() {
     run_git(&repo, &["add", "a.txt"]);
     // 写入 GBK 编码的提交信息文件 “中文提交”
     let msg_file = repo.0.join("msg_gbk.txt");
-    fs::write(&msg_file, &[0xD6, 0xD0, 0xCE, 0xC4, 0xCC, 0xE1, 0xBD, 0xBB, b'\n']).unwrap();
+    fs::write(&msg_file, [0xD6, 0xD0, 0xCE, 0xC4, 0xCC, 0xE1, 0xBD, 0xBB, b'\n']).unwrap();
     run_git(&repo, &["commit", "-F", "msg_gbk.txt"]);
-    fs::remove_file(&msg_file).unwrap();
+    fs::remove_file(msg_file).unwrap();
 
     let state = desktop.request(json!({"path": "/api/state", "method": "GET", "repo": repo.0}));
     let commits = state["commits"].as_array().expect("commits");

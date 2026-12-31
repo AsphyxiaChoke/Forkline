@@ -625,7 +625,7 @@ mod tests {
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].lane, 1);
         assert_eq!(commits[0].color, "#222");
-        assert_eq!(commits[0].parents, vec!["abcdef0", "1111111"]);
+        assert_eq!(commits[0].parents, ["abcdef0", "1111111"]);
     }
 
     #[test]
@@ -722,6 +722,6 @@ mod tests {
         assert_eq!(after_consume["state"], "idle");
 
         let _ = handle.join();
-        let _ = fs::remove_dir_all(&temp_dir);
+        let _ = fs::remove_dir_all(temp_dir);
     }
 }

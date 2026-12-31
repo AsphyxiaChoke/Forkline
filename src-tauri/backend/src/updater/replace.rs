@@ -548,14 +548,14 @@ pub fn spawn_detached_replacer(update_dir: &Path, plan: &PortableReplacePlan) ->
     let mut script_bytes = Vec::with_capacity(3 + PORTABLE_REPLACER_SCRIPT.len());
     script_bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
     script_bytes.extend_from_slice(PORTABLE_REPLACER_SCRIPT.as_bytes());
-    fs::write(&script_path, &script_bytes)
+    fs::write(&script_path, script_bytes)
         .map_err(|e| format!("无法写入便携版替换脚本：{e}"))?;
     let plan_bytes =
         serde_json::to_vec_pretty(plan).map_err(|e| format!("无法序列化更新计划：{e}"))?;
     fs::write(&plan_path, plan_bytes).map_err(|e| format!("无法写入更新计划文件：{e}"))?;
 
     let ps = resolve_powershell_path();
-    let mut child = Command::new(&ps)
+    let mut child = Command::new(ps)
         .current_dir(update_dir)
         .args([
             "-NoProfile",

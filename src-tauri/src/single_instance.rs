@@ -419,7 +419,7 @@ mod tests {
             app_dir.0.to_string_lossy().into_owned(),
             quoted_repo,
         ];
-        let found = find_startup_repository(&args, Some(&app_dir.0));
+        let found = find_startup_repository(args, Some(&app_dir.0));
         assert_eq!(found.as_deref(), Some(repo_dir.0.as_path()));
     }
 
@@ -433,7 +433,7 @@ mod tests {
             dir.0.join("missing-dir").to_string_lossy().into_owned(),
             file.to_string_lossy().into_owned(),
         ];
-        assert!(find_startup_repository(&args, None).is_none());
+        assert!(find_startup_repository(args, None).is_none());
     }
 
     #[test]

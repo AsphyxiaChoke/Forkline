@@ -119,12 +119,13 @@ pub(crate) fn encode_codepage(text: &str, cp: u32) -> Option<Vec<u8>> {
     let mut buf = vec![0u8; cap];
     let buf_len = i32::try_from(buf.len()).ok()?;
     // CP 54936 (GB18030) requires dwFlags = 0 and lpUsedDefaultChar = NULL per Win32 docs.
-    let (flags, used_ptr, mut used_default) = if cp == 54936 {
-        (0u32, std::ptr::null_mut(), 0i32)
+    let flags = if cp == 54936 { 0u32 } else { WC_NO_BEST_FIT_CHARS };
+    let mut used_default = 0i32;
+    let lp_used = if cp == 54936 {
+        std::ptr::null_mut()
     } else {
-        (WC_NO_BEST_FIT_CHARS, std::ptr::null_mut(), 0i32)
+        &mut used_default as *mut i32
     };
-    let lp_used = if cp == 54936 { used_ptr } else { &mut used_default as *mut i32 };
     let n = unsafe {
         WideCharToMultiByte(
             cp,

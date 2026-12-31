@@ -116,7 +116,7 @@ impl Repo<'_> {
         for (marker, kind, label) in [("REVERT_HEAD","revert","还原"),("CHERRY_PICK_HEAD","cherryPick","挑选"),
             ("MERGE_HEAD","merge","合并"),("rebase-merge","rebase","变基"),("rebase-apply","rebase","变基")] {
             if !dir.join(marker).exists() { continue; }
-            let mut files = vec!["HEAD","ORIG_HEAD","MERGE_HEAD","MERGE_MSG","CHERRY_PICK_HEAD","REVERT_HEAD","REBASE_HEAD"]
+            let mut files = ["HEAD","ORIG_HEAD","MERGE_HEAD","MERGE_MSG","CHERRY_PICK_HEAD","REVERT_HEAD","REBASE_HEAD"]
                 .into_iter().map(|s|dir.join(s)).collect::<Vec<_>>();
             for part in ["rebase-merge","rebase-apply","sequencer"] {
                 if !dir.join(part).is_dir() { continue; }

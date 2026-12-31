@@ -44,7 +44,8 @@ impl Repo<'_> {
             let a = self.resolve_commit(base)?;
             let b = self.resolve_commit(head)?;
             let merge = self.value(&["merge-base",&a,&b]).unwrap_or_default();
-            let diff = format!("{}..{b}",if merge.is_empty() {&a} else {&merge});
+            let base_ref = if merge.is_empty() { a.as_str() } else { merge.as_str() };
+            let diff = format!("{base_ref}..{b}");
             let counts = self.value(&["rev-list","--left-right","--count",&format!("{a}...{b}")])?;
             let mut nums = counts.split_whitespace().filter_map(|v| v.parse::<usize>().ok());
             return Ok(json!({"ok":true,"base":base,"head":head,"baseSha":a,"headSha":b,
@@ -144,7 +145,7 @@ impl Repo<'_> {
                     "author" | "summary" => row[key] = json!(value),
                     "author-time" => row["time"] = json!(local_time(value.parse::<u64>().unwrap_or_default().saturating_mul(1000))),
                     _ if key.len()==40 && oid(key).is_ok() => {
-                        let n = value.split_whitespace().nth(1).and_then(|v|v.parse::<usize>().ok()).unwrap_or(rows.len()+1);
+                        let n = value.split_whitespace().nth(1).and_then(|v|v.parse::<usize>().ok()).unwrap_or_else(|| rows.len() + 1);
                         row = json!({"sha":key,"short":key.get(..7).unwrap_or(key),"line":n});
                     }
                     _=>{}

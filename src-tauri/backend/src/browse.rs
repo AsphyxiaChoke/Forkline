@@ -50,6 +50,6 @@ mod tests {
         let nested = scan(&sub).unwrap();
         assert_eq!(nested.ancestor.as_deref(), Some(root.join("child-repo").as_path()));
 
-        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(root);
     }
 }

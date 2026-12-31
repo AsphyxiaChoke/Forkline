@@ -229,7 +229,7 @@ mod tests {
         assert!(read(&dir, "../outside.txt", true).is_err());
         assert!(read(&dir, "C:\\Windows\\win.ini", true).is_err());
 
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
