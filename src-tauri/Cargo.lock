@@ -740,28 +740,35 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "forkline-backend"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "getrandom 0.3.4",
  "serde",
  "serde_json",
  "sha2",
+ "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "forkline-preview"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
+ "forkline-backend",
  "forkline-repo-reader",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "url",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "forkline-repo-reader"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "forkline-backend",
  "getrandom 0.3.4",

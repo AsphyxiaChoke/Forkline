@@ -1,7 +1,11 @@
 {
-  "productName": "Forkline Preview",
-  "identifier": "io.github.asphyxiachoke.forkline.preview",
-  "build": { "frontendDist": "../public" },
+  "productName": "Forkline",
+  "version": "1.1.0",
+  "identifier": "io.github.asphyxiachoke.forkline",
+  "mainBinaryName": "Forkline",
+  "build": {
+    "frontendDist": "../public"
+  },
   "app": {
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; frame-src 'none'; object-src 'none'; base-uri 'none'"
@@ -9,7 +13,19 @@
     "windows": []
   },
   "bundle": {
-    "active": false,
-    "icon": ["../electron/assets/forkline-icon.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../electron/assets/forkline-icon.ico"],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

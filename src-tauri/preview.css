@@ -1,1 +1,7 @@
-/* Tauri 预览壳附加样式：主样式表已支持 1280px–1920px 单行 44px 顶栏，无需双行补丁。 */
+/* 桌面端保留 Windows 原生标题栏（由 DWM 随主题变色），独立编辑器窗口不额外预留 Electron 无边框标题栏占位。 */
+html[data-window="file-editor"] {
+  --electron-titlebar-h: 0px;
+}
+html[data-window="file-editor"] .file-editor-dialog::before {
+  display: none;
+}

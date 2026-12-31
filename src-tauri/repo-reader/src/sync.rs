@@ -39,11 +39,14 @@ impl Repo<'_> {
             if rows.last().is_none_or(|v|v["name"]!=key) {
                 rows.push(json!({"name":key,"fetchUrl":"","pushUrl":"","pushUrls":[]}));
             }
-            let row = rows.last_mut().unwrap();
-            if kind=="fetch)" {row["fetchUrl"]=json!(url);}
-            if kind=="push)" {
-                if row["pushUrl"]=="" {row["pushUrl"]=json!(url);}
-                row["pushUrls"].as_array_mut().unwrap().push(json!(url));
+            if let Some(row) = rows.last_mut() {
+                if kind=="fetch)" {row["fetchUrl"]=json!(url);}
+                if kind=="push)" {
+                    if row["pushUrl"]=="" {row["pushUrl"]=json!(url);}
+                    if let Some(urls) = row["pushUrls"].as_array_mut() {
+                        urls.push(json!(url));
+                    }
+                }
             }
         }
         Ok(rows)
@@ -193,7 +196,9 @@ impl Repo<'_> {
             }
             let row = self.value(&["ls-remote","--tags",target,&reference])?;
             if !row.starts_with(sha) {return Err("远端 Tag 已经变化，请刷新后重新操作。".into());}
-            self.run(branches::lease_args(op.into(),target.into(),key.into(),row.split_whitespace().next().unwrap().into())?)?;
+            let remote_sha = row.split_whitespace().next()
+                .ok_or("远端 Tag 已经变化，请刷新后重新操作。")?;
+            self.run(branches::lease_args(op.into(),target.into(),key.into(),remote_sha.into())?)?;
             return Ok(output(format!("已删除远端 Tag {key}")));
         }
         if op=="addRemote" {

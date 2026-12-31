@@ -1,37 +1,24 @@
 "use strict";
 
-const fs = require("node:fs");
+// 兼容旧版手工调用入口：委托纯 PowerShell 打包脚本产出 Forkline.exe 便携包。
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { getPath7za } = require("app-builder-lib/out/toolsets/7zip");
 
-async function main() {
+function main() {
   const root = path.resolve(__dirname, "..");
-  const output = path.resolve(process.argv[2] || path.join(root, "dist", "tauri-preview"));
-  if (fs.existsSync(output)) throw new Error("输出目录已存在，请指定新目录：" + output);
-
-  const build = execFileSync("cargo", ["build", "--workspace", "--release", "--locked", "--message-format=json-render-diagnostics"], {
-    cwd: __dirname, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], windowsHide: true, maxBuffer: 4 * 1024 * 1024,
-  });
-  const artifacts = build.trim().split("\n").map(line => JSON.parse(line));
-  const binary = artifacts.find(item => item.target?.name === "forkline-preview" && item.executable);
-  if (!binary) throw new Error("未找到预览版可执行文件。");
-
-  const editor = artifacts.find(item => item.target?.name === "forkline-git-editor" && item.executable);
-  if (!editor) throw new Error("未找到 Git 历史编辑助手。");
-  const folder = path.join(output, "Forkline-Preview");
-  fs.mkdirSync(folder, { recursive: true });
-  fs.copyFileSync(binary.executable, path.join(folder, "Forkline-Preview.exe"));
-  fs.copyFileSync(editor.executable, path.join(folder, "forkline-git-editor.exe"));
-
-  const archive = path.join(output, "Forkline-Preview-windows-x64.zip");
-  execFileSync(await getPath7za(), ["a", "-tzip", "-mx=9", archive, "."], {
-    cwd: folder, stdio: "inherit", windowsHide: true,
-  });
-  console.log(archive);
+  const script = path.join(root, "scripts", "build-tauri-portable.ps1");
+  const output = path.resolve(process.argv[2] || path.join(root, "dist", "tauri-portable"));
+  const ps = process.env.SystemRoot
+    ? path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    : "powershell.exe";
+  const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-OutputDir", output];
+  if (process.argv.includes("--offline")) args.push("-Offline");
+  execFileSync(ps, args, { cwd: root, stdio: "inherit", windowsHide: true });
 }
 
-main().catch(error => {
+try {
+  main();
+} catch (error) {
   console.error(error.message);
   process.exitCode = 1;
-});
+}

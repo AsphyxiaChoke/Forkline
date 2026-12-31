@@ -83,10 +83,10 @@ impl Repo<'_> {
             if log {
                 if !self.reflog()?.iter().any(|v|v.s("sha")==sha) {return Err("引用日志中没有这条记录，请刷新后再试。".into());}
                 if op=="createRecoveryPointFromReflog" {
-                    let point = self.save_point(&format!("reflog-{}",&sha[..7]),&sha)?;
+                    let point = self.save_point(&format!("reflog-{}",sha.get(..7).unwrap_or(&sha)),&sha)?;
                     return Ok(json!({"ok":true,"recovery":point,"output":"已从引用日志创建恢复点"}));
                 }
-            } else if !self.points()?.as_array().unwrap().iter().any(|v|v["ref"]==b["ref"] && v.s("sha")==sha) {
+            } else if !self.points()?.as_array().map(Vec::as_slice).unwrap_or_default().iter().any(|v|v["ref"]==b["ref"] && v.s("sha")==sha) {
                 return Err("恢复点状态已过期，请刷新后重新选择。".into());
             }
             self.clean_local()?;
@@ -96,7 +96,7 @@ impl Repo<'_> {
             return Ok(json!({"ok":true,"output":"已恢复到选定提交","recovery":before}));
         }
         let points = self.points()?;
-        let rows = points.as_array().unwrap();
+        let rows = points.as_array().map(Vec::as_slice).unwrap_or_default();
         let prune = op=="pruneRecoveryPoints";
         let entries = match op {
             "deleteRecoveryPoint"=>std::slice::from_ref(b),
@@ -124,7 +124,7 @@ impl Repo<'_> {
             let days = bound("keepDays",3650)?;
             let limit = bound("maxPerBranch",500)?;
             if limit==0 && days==0 {return Err("请至少设置一个恢复点保留规则。".into());}
-            let cutoff = stamp(now()-days*86_400_000);
+            let cutoff = stamp(now().saturating_sub(days.saturating_mul(86_400_000)));
             let mut counts = HashMap::new();
             let mut planned = Vec::new();
             for row in rows {

@@ -212,25 +212,139 @@ fn output(text: impl Into<String>) -> Value {
     json!({"ok":true, "output":text.into()})
 }
 
-fn local_time(millis: u64) -> String {
+pub(crate) fn local_time_checked(millis: u64) -> Option<String> {
     use windows_sys::Win32::{Foundation::*, System::Time::*};
-    let ticks = (millis + 11644473600000) * 10000;
-    let file = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let ticks = millis.checked_add(11_644_473_600_000)?.checked_mul(10_000)?;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
     let mut utc = SYSTEMTIME::default();
     let mut t = SYSTEMTIME::default();
-    unsafe {
-        FileTimeToSystemTime(&file, &mut utc);
-        SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut t);
+    let converted = unsafe {
+        FileTimeToSystemTime(&file, &mut utc) != 0
+            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut t) != 0
+    };
+    if !converted {
+        return None;
     }
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    ))
+}
+
+fn local_time(millis: u64) -> String {
+    local_time_checked(millis).unwrap_or_else(|| "1970-01-01 00:00:00".to_owned())
+}
+
+fn is_long_running_action(action: &str) -> bool {
+    matches!(
+        action,
+        "fetch"
+            | "fetchRemote"
+            | "push"
+            | "pull"
+            | "pullRebase"
+            | "forcePushLease"
+            | "cloneRepository"
+            | "initSubmodules"
+            | "updateSubmodules"
+    )
+}
+
+struct ActiveOpGuard<'a> {
+    desktop: &'a Desktop,
+    id: u64,
+    record_log: bool,
+    finished: bool,
+}
+
+impl<'a> ActiveOpGuard<'a> {
+    fn new(desktop: &'a Desktop, id: u64, record_log: bool) -> Self {
+        Self { desktop, id, record_log, finished: false }
+    }
+
+    fn finalize(&mut self, result: Option<&Result<Value>>) -> bool {
+        if self.finished {
+            return false;
+        }
+        self.finished = true;
+        let mut state = self.desktop.lock_state();
+        state.active_long_running = false;
+        let Some(mut op) = state.active.take() else {
+            return false;
+        };
+        let cancelled = op.flag("cancelRequested");
+        if self.record_log {
+            let end = now();
+            op["finishedAt"] = json!(end);
+            op["time"] = json!(local_time(end));
+            op["durationMs"] = json!(end.saturating_sub(op["startedAt"].as_u64().unwrap_or(0)));
+            let (status, detail) = if cancelled {
+                ("cancelled", "操作已取消")
+            } else {
+                match result {
+                    Some(Ok(v)) => ("success", v.s("output")),
+                    Some(Err(e)) => ("error", e.as_str()),
+                    None => ("error", "内部状态异常，操作已安全中止。"),
+                }
+            };
+            op["status"] = json!(status);
+            op["summary"] = json!(git::display_text(detail).chars().take(700).collect::<String>());
+            op["id"] = json!(format!("{end}-{}", self.id));
+            state.log.insert(0, op);
+            state.log.truncate(40);
+        }
+        cancelled
+    }
+
+    fn finish(mut self, result: Result<Value>) -> Result<Value> {
+        let cancelled = self.finalize(Some(&result));
+        if cancelled {
+            return Ok(json!({"cancelled": true, "error": "操作已取消"}));
+        }
+        result
+    }
+}
+
+impl Drop for ActiveOpGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.finalize(None);
+        }
+    }
 }
 
 impl Desktop {
+    fn validate_repo_context(page: &str, expected: &str, current: &str) -> Result<()> {
+        if page != "open" && page != "browse" {
+            if !expected.is_empty() && normalized(expected) != normalized(current) {
+                return Err("页面仓库已经切换，请刷新或重新打开目标仓库后再操作。".into());
+            }
+            if !current.is_empty()
+                && expected.is_empty()
+                && matches!(
+                    page,
+                    "action"
+                        | "worktree-file"
+                        | "commit-file"
+                        | "reflog"
+                        | "auth-diagnostics"
+                        | "system-credentials/open"
+                )
+            {
+                return Err("页面缺少仓库上下文。请刷新后再试。".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn request(&self, req: Value) -> Value {
         let page = req.s("path").trim_start_matches("/api/");
         let mut response = self.dispatch(page, &req).unwrap_or_else(|error| json!({"error":error}));
         if matches!(page,"action" | "operations" | "operations/cancel" | "state" | "open") || response.get("error").is_some() {
-            let state = self.state.lock().unwrap();
+            let state = self.lock_state();
             response["operationLog"] = json!(state.log);
             let mut running = Vec::new();
             if let Some(mut op) = state.active.clone() {
@@ -255,59 +369,77 @@ impl Desktop {
             && page != "worktree-file" {
             return Err("请求方式不合法".into());
         }
+        // 免锁控制面：绝不阻塞在仓库读写锁上，确保长任务期间进度查询、取消和浏览畅通。
         match page {
             "operations" => return Ok(json!({})),
             "operations/cancel" => return self.cancel(body["id"].as_u64().or_else(|| body.s("id").parse().ok()).unwrap_or_default()),
-            "app-update/status" => return Ok(json!({"status":"unsupported"})),
-            "app-update" => return Ok(json!({"available":false,"installSupported":false,"installMode":"tauri","currentVersion":env!("CARGO_PKG_VERSION")})),
-            "app-update/install" => return Err("桌面版请使用完整压缩包升级。".into()),
+            "app-update/status" => {
+                let consume = matches!(
+                    query.s("consume").to_ascii_lowercase().as_str(),
+                    "1" | "true"
+                );
+                return Ok(self.updater().read_update_result(consume));
+            }
+            "app-update" => return Ok(self.updater().read_api_update()),
+            "app-update/install" => return Err("请通过设置页桌面更新器执行更新。".into()),
+            "browse" => {
+                let current_repo = self.lock_state().repo.clone();
+                return files::browse(query.s("path"), &current_repo);
+            }
+            "system-credentials/open" => {
+                let current_repo = self.lock_state().repo.clone();
+                Self::validate_repo_context(page, req.s("repo"), &current_repo)?;
+                return auth::open_credentials();
+            }
             _ => {}
         }
-        let mut repo = Repo { host:self, path:String::new(), id:0 };
-        let writing = matches!(page,"action"|"open") || (post && page == "worktree-file");
-        {
-            let mut state = self.state.lock().unwrap();
-            repo.path = state.repo.clone();
-            let expected = req.s("repo");
-            if page != "open" && page != "browse" {
-                if !expected.is_empty() && normalized(expected) != normalized(&repo.path) {
-                    return Err("页面仓库已经切换，请刷新或重新打开目标仓库后再操作。".into());
+
+        let writing = matches!(page, "action" | "open") || (post && page == "worktree-file");
+        if writing {
+            let (mut repo, op_guard) = {
+                let mut state = self.lock_state();
+                Self::validate_repo_context(page, req.s("repo"), &state.repo)?;
+                if state.active.is_some() {
+                    return Err("当前还有 Git 操作正在执行，请等待完成后再继续。".into());
                 }
-                if !repo.path.is_empty() && expected.is_empty() && matches!(page,"action"|"worktree-file"|"commit-file"|"reflog"|"auth-diagnostics"|"system-credentials/open") {
-                    return Err("页面缺少仓库上下文。请刷新后再试。".into());
-                }
-            }
-            if writing {
-                if state.active.is_some() { return Err("当前还有 Git 操作正在执行，请等待完成后再继续。".into()); }
                 state.serial += 1;
-                repo.id = state.serial;
+                let id = state.serial;
                 let action = if page == "action" { body.s("action") } else { page };
-                let cancel = matches!(action,"fetch"|"fetchRemote"|"push"|"pull"|"pullRebase"|"forcePushLease"|"cloneRepository"|"initSubmodules"|"updateSubmodules");
+                let long_running = is_long_running_action(action);
                 let start = now();
-                state.active = Some(json!({"id":repo.id,"action":action,"label":actions::label(action),
-                    "command":"","phase":"preparing","startedAt":start,"startedTime":local_time(start),
-                    "pid":0,"outputTail":"","cancellable":cancel,"cancelSupported":cancel,"cancelRequested":false}));
-            }
+                state.active_long_running = long_running;
+                state.active = Some(json!({
+                    "id": id,
+                    "action": action,
+                    "label": actions::label(action),
+                    "command": "",
+                    "phase": "preparing",
+                    "startedAt": start,
+                    "startedTime": local_time(start),
+                    "pid": 0,
+                    "outputTail": "",
+                    "cancellable": long_running,
+                    "cancelSupported": long_running,
+                    "cancelRequested": false
+                }));
+                let repo = Repo { host: self, path: state.repo.clone(), id };
+                (repo, ActiveOpGuard::new(self, id, page == "action"))
+            };
+            let _write_lock = self.write_repo();
+            repo.path = self.lock_state().repo.clone();
+            let result = repo.handle(page, query, body, post);
+            let finished = op_guard.finish(result);
+            drop(_write_lock);
+            return finished;
         }
-        let result = repo.handle(page, query, body, post);
-        if !writing { return result; }
-        let mut state = self.state.lock().unwrap();
-        let mut op = state.active.take().unwrap();
-        let cancelled = op.flag("cancelRequested");
-        if page == "action" {
-            let end = now();
-            op["finishedAt"] = json!(end);
-            op["time"] = json!(local_time(end));
-            op["durationMs"] = json!(end.saturating_sub(op["startedAt"].as_u64().unwrap_or(0)));
-            op["status"] = json!(if cancelled {"cancelled"} else if result.is_ok() {"success"} else {"error"});
-            let detail = match &result { Ok(v) => v.s("output"), Err(e) => e };
-            op["summary"] = json!(git::display_text(detail).chars().take(700).collect::<String>());
-            op["id"] = json!(format!("{end}-{}",repo.id));
-            state.log.insert(0, op);
-            state.log.truncate(40);
-        }
-        if cancelled { return Ok(json!({"cancelled":true,"error":"操作已取消"})); }
-        result
+
+        let _read_lock = self.acquire_repo_read()?;
+        let repo = {
+            let state = self.lock_state();
+            Self::validate_repo_context(page, req.s("repo"), &state.repo)?;
+            Repo { host: self, path: state.repo.clone(), id: 0 }
+        };
+        repo.handle(page, query, body, post)
     }
 }
 
@@ -342,7 +474,254 @@ impl Repo<'_> {
         let root = self.at(&path.to_string_lossy()).value(&["rev-parse","--show-toplevel"])
             .map_err(|_| "请选择有效的 Git 仓库。")?.replace('/', "\\");
         let state = self.at(&root).repository_state(if progressive { "progressive" } else { "state" }, &Value::Null)?;
-        self.host.state.lock().unwrap().repo = root;
+        self.host.lock_state().repo = root;
         Ok(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn local_time_checked_formats_valid_timestamp_and_guards_overflow() {
+        let formatted = local_time_checked(1_700_000_000_000).expect("valid timestamp");
+        assert_eq!(formatted.len(), 19);
+        assert!(formatted.starts_with("2023-11-"));
+        assert!(local_time_checked(u64::MAX).is_none());
+        assert_eq!(local_time(u64::MAX), "1970-01-01 00:00:00");
+    }
+
+    #[test]
+    fn active_op_guard_clears_active_state_after_panic() {
+        let desktop = Desktop::new().expect("git installed");
+        {
+            let mut state = desktop.lock_state();
+            state.serial = 1;
+            state.active_long_running = true;
+            state.active = Some(json!({
+                "id": 1,
+                "action": "commit",
+                "label": "创建提交",
+                "startedAt": now(),
+                "cancelRequested": false
+            }));
+        }
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = ActiveOpGuard::new(&desktop, 1, true);
+            panic!("simulated panic during write");
+        }));
+        assert!(panicked.is_err());
+
+        let state = desktop.lock_state();
+        assert!(state.active.is_none());
+        assert!(!state.active_long_running);
+        assert_eq!(state.log.len(), 1);
+        assert_eq!(state.log[0]["status"], "error");
+        assert!(state.log[0]["summary"].as_str().unwrap_or("").contains("异常"));
+    }
+
+    #[test]
+    fn repo_rw_blocks_reads_during_short_write_and_unblocks_after() {
+        let desktop = Arc::new(Desktop::new().expect("git installed"));
+        let barrier = Arc::new(Barrier::new(2));
+        let write_guard = desktop.write_repo();
+
+        let d_reader = Arc::clone(&desktop);
+        let b_reader = Arc::clone(&barrier);
+        let reader = std::thread::spawn(move || {
+            b_reader.wait();
+            let started = Instant::now();
+            let _read_guard = d_reader.acquire_repo_read().expect("short write read succeeds");
+            started.elapsed()
+        });
+
+        barrier.wait();
+        std::thread::sleep(Duration::from_millis(90));
+        drop(write_guard);
+
+        let waited = reader.join().expect("reader thread joined");
+        assert!(
+            waited >= Duration::from_millis(70),
+            "reader must wait until short write finishes, waited {waited:?}"
+        );
+    }
+
+    #[test]
+    fn long_running_write_returns_busy_for_reads_while_control_plane_never_blocks() {
+        let desktop = Arc::new(Desktop::new().expect("git installed"));
+        {
+            let mut state = desktop.lock_state();
+            state.serial = 42;
+            state.active_long_running = true;
+            state.active = Some(json!({
+                "id": 42,
+                "action": "fetch",
+                "label": "抓取远端",
+                "startedAt": now(),
+                "pid": 0,
+                "cancellable": true,
+                "cancelSupported": true,
+                "cancelRequested": false
+            }));
+        }
+        let _write_guard = desktop.write_repo();
+
+        // 控制面请求不得阻塞在 repo_rw 上。
+        let ops_started = Instant::now();
+        let ops = desktop.request(json!({"path": "/api/operations", "method": "GET"}));
+        assert!(ops_started.elapsed() < Duration::from_millis(50));
+        assert_eq!(ops["runningOperations"].as_array().map(Vec::len), Some(1));
+
+        let cancel_started = Instant::now();
+        let cancelled = desktop.request(json!({
+            "path": "/api/operations/cancel",
+            "method": "POST",
+            "body": {"id": 42}
+        }));
+        assert!(cancel_started.elapsed() < Duration::from_millis(50));
+        assert_eq!(cancelled["ok"], true);
+
+        // 读请求在长任务持写锁时应快速返回忙碌错误，避免线程堆积。
+        let read_started = Instant::now();
+        let read_err = desktop.acquire_repo_read().expect_err("long write should return busy");
+        assert!(read_err.contains("正在执行"));
+        assert!(read_started.elapsed() < Duration::from_millis(400));
+    }
+
+    #[test]
+    fn parse_status_handles_renames_conflicts_and_untracked() {
+        let raw = "R  新名.txt\0旧名.txt\0UU 冲突.txt\0?? 未跟踪.txt\0MM 改动.txt\0";
+        let files = worktree::parse_status(raw.to_owned());
+        assert_eq!(files.len(), 4);
+        assert_eq!(files[0].file, "新名.txt");
+        assert_eq!(files[0].previous_file, "旧名.txt");
+        assert_eq!(files[0].state, "R");
+        assert!(files[0].staged);
+        assert!(files[1].conflict);
+        assert_eq!(files[1].state, "C");
+        assert_eq!(files[2].index_status, "?");
+        assert!(files[2].unstaged);
+        assert!(files[3].staged && files[3].unstaged);
+    }
+
+    #[test]
+    fn parse_index_sorts_multi_stage_conflict_entries() {
+        let raw = "100644 bbb 3\tconflict.txt\0100644 aaa 1\tconflict.txt\0100644 ccc 2\tconflict.txt\0";
+        let parsed = worktree::parse_index(vec![raw.to_owned()]);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0][0], "conflict.txt");
+        assert_eq!(parsed[0][1], "100644:aaa:1,100644:bbb:3,100644:ccc:2");
+    }
+
+    #[test]
+    fn parse_log_extracts_lanes_and_rejects_empty_colors() {
+        assert!(parse_log(String::new(), vec![]).is_err());
+        let raw = "| * \01234567890abcdef\01234567\0作者\01 hour ago\0修复\0HEAD -> main\0abcdef0 1111111\n|/\n";
+        let commits = parse_log(raw.to_owned(), vec!["#111".into(), "#222".into()]).expect("parse log");
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].lane, 1);
+        assert_eq!(commits[0].color, "#222");
+        assert_eq!(commits[0].parents, vec!["abcdef0", "1111111"]);
+    }
+
+    #[test]
+    fn split_repository_ref_details_separates_heads_remotes_and_tags() {
+        let raw = concat!(
+            "refs/heads/main\tmain\taaaaaaa\taaa\t1h\t100\t\tcommit\torigin/main\t[ahead 1]\tsubject\twith\ttab\n",
+            "refs/remotes/origin/main\torigin/main\tbbbbbbb\tbbb\t2h\t90\t\tcommit\t\t\tremote subj\n",
+            "refs/tags/v1.0.0\tv1.0.0\tccccccc\tccc\t\t\t3h\ttag\t\t\trelease\n"
+        );
+        let details = split_repository_ref_details(raw.to_owned());
+        assert!(details.branch_output.contains("refs/heads/main"));
+        assert!(details.branch_output.contains("refs/remotes/origin/main"));
+        assert!(details.tracking_output.contains("main\torigin/main\t[ahead 1]"));
+        assert!(details.branch_meta_output.contains("subject\twith\ttab"));
+        assert!(details.remote_meta_output.contains("origin/main\tbbbbbbb\tbbb"));
+        assert!(details.tag_output.contains("v1.0.0\tccccccc\tccc\t3h\trelease\ttag"));
+    }
+
+    #[test]
+    fn api_app_update_and_status_use_real_update_manager_without_tauri_stub() {
+        use forkline_backend::updater::{UpdateManager, UpdaterConfig};
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock");
+        let port = listener.local_addr().expect("addr").port();
+        let base = format!("http://127.0.0.1:{port}");
+        let body = serde_json::to_vec(&json!({
+            "tag_name": "v1.1.0",
+            "name": "Forkline v1.1.0",
+            "html_url": "https://github.com/AsphyxiaChoke/Forkline/releases/tag/v1.1.0",
+            "published_at": "2026-12-31T10:00:00Z",
+            "assets": []
+        }))
+        .expect("json");
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req = [0u8; 2048];
+                let _ = stream.read(&mut req);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+
+        let temp_dir = std::env::temp_dir().join(format!(
+            "forkline-repo-update-api-{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&temp_dir);
+        fs::write(
+            temp_dir.join("portable-update-result.json"),
+            r#"{"state":"success","targetVersion":"1.1.0"}"#,
+        )
+        .expect("write result");
+
+        let api_url = format!("{base}/releases/latest");
+        let updater = Arc::new(UpdateManager::new(UpdaterConfig {
+            current_version: "1.0.0".into(),
+            data_dir: temp_dir.clone(),
+            exe_path: None,
+            portable: true,
+            release_api_url: api_url.clone(),
+            release_latest_url: format!("{base}/web/latest"),
+            cache_ttl: Duration::from_secs(600),
+            metadata_timeout_ms: 4_000,
+            download_timeout_ms: 5_000,
+            loopback: forkline_backend::updater::http::LoopbackOrigin::from_url_str(&api_url),
+        }));
+        let desktop = Desktop::with_updater(updater).expect("git installed");
+
+        let update = desktop.request(json!({"path": "/api/app-update", "method": "GET"}));
+        assert_eq!(update["available"], true);
+        assert_eq!(update["currentVersion"], "1.0.0");
+        assert_eq!(update["latestVersion"], "1.1.0");
+        assert_eq!(update["installMode"], "portable");
+        assert_ne!(update["installMode"], "tauri");
+
+        let status = desktop.request(json!({
+            "path": "/api/app-update/status",
+            "method": "GET",
+            "query": {"consume": "1"}
+        }));
+        assert_eq!(status["state"], "success");
+        assert_eq!(status["targetVersion"], "1.1.0");
+
+        let after_consume = desktop.request(json!({
+            "path": "/api/app-update/status",
+            "method": "GET"
+        }));
+        assert_eq!(after_consume["state"], "idle");
+
+        let _ = handle.join();
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

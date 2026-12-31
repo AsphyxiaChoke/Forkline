@@ -1,0 +1,64 @@
+name: Rust Desktop CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-windows:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Verify zero production unwrap or expect
+        shell: pwsh
+        run: |
+          $hits = @()
+          Get-ChildItem -Path src-tauri -Recurse -Filter '*.rs' |
+            Where-Object { $_.Name -ne 'build.rs' -and $_.FullName -notmatch '\\tests\\' } |
+            ForEach-Object {
+              $lines = Get-Content -LiteralPath $_.FullName
+              for ($i = 0; $i -lt $lines.Count; $i++) {
+                if ($lines[$i] -match '^\s*#\[cfg\(test\)\]') {
+                  $next = if ($i + 1 -lt $lines.Count) { $lines[$i + 1] } else { '' }
+                  if ($next -match '^\s*(pub\s+)?mod\s+tests\b') { break }
+                }
+                if ($lines[$i] -match '\.(unwrap|expect)\s*\(') {
+                  $hits += "$($_.FullName):$($i + 1): $($lines[$i].Trim())"
+                }
+              }
+            }
+          if ($hits.Count -gt 0) {
+            $hits | ForEach-Object { Write-Error $_ }
+            throw "Found $($hits.Count) production .unwrap()/.expect() call(s)."
+          }
+
+      - name: Run Rust workspace tests
+        run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
+
+      - name: Run Clippy with warnings denied
+        run: cargo clippy --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+
+      - name: Build Rust release binaries
+        run: cargo build --release --locked --workspace --manifest-path src-tauri/Cargo.toml

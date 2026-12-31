@@ -367,7 +367,7 @@ impl Repo<'_> {
         }
         let all = self.stashes()?;
         let checkout = matches!(op,"findCheckoutStash"|"restoreCheckoutStash");
-        let stash = all.as_array().unwrap().iter().find(|s|{
+        let stash = all.as_array().map(Vec::as_slice).unwrap_or_default().iter().find(|s|{
             if checkout {
                 s["branch"]==b["branch"] && s.s("message").starts_with("Forkline: checkout ") &&
                     (message.is_empty() || message==s.s("message")) &&

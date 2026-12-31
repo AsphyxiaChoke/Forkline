@@ -18,15 +18,43 @@ pub fn resolve(value: &str) -> Result<PathBuf> {
     std::path::absolute(path).map_err(|e|e.to_string())
 }
 
+fn compare_wide_names(left: &[u16], right: &[u16]) -> std::cmp::Ordering {
+    let (Ok(left_len), Ok(right_len)) = (i32::try_from(left.len()), i32::try_from(right.len())) else {
+        return left.cmp(right);
+    };
+    let code = unsafe {
+        CompareStringEx(
+            windows_sys::w!("zh-CN"),
+            SORT_DIGITSASNUMBERS,
+            left.as_ptr(),
+            left_len,
+            right.as_ptr(),
+            right_len,
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+        )
+    };
+    // CompareStringEx returns 0 on failure; falling back avoids breaking sort_by strict weak ordering.
+    match code {
+        1 => std::cmp::Ordering::Less,
+        2 => std::cmp::Ordering::Equal,
+        3 => std::cmp::Ordering::Greater,
+        _ => left.cmp(right),
+    }
+}
+
 fn folder_order(a: &Path, b: &Path) -> std::cmp::Ordering {
-    let wide = |p:&Path| p.file_name().unwrap_or_default().to_string_lossy().encode_utf16().collect::<Vec<_>>();
+    let wide = |p: &Path| {
+        p.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .encode_utf16()
+            .collect::<Vec<_>>()
+    };
     let left = wide(a);
     let right = wide(b);
-    let code = unsafe {
-        CompareStringEx(windows_sys::w!("zh-CN"),SORT_DIGITSASNUMBERS,left.as_ptr(),left.len() as i32,
-            right.as_ptr(),right.len() as i32,std::ptr::null(),std::ptr::null(),0)
-    };
-    code.cmp(&2)
+    compare_wide_names(&left, &right)
 }
 
 pub fn browse(input: &str, repo: &str) -> Result<Value> {
@@ -53,29 +81,75 @@ pub fn browse(input: &str, repo: &str) -> Result<Value> {
                         ("文档",home().join("Documents")),("用户目录",home())] {
         if dir.is_dir() { shortcuts.push(json!({"name":label,"path":dir})); }
     }
-    Ok(json!({"current":path,"parent":path.parent().unwrap_or(Path::new("")),"roots":roots,"shortcuts":shortcuts,
+    Ok(json!({"current":path,"parent":path.parent().unwrap_or_else(|| Path::new("")),"roots":roots,"shortcuts":shortcuts,
         "isGit":is_git,"entries":entries,"repositoryPath":target,"repositoryCandidates":candidates}))
 }
 
 // 先按文件原编码转换，再逐字节往返校验。系统替代字符不能当成成功。
-fn decode(data: &[u8], cp:u32) -> Option<String> {
-    if data.is_empty() { return Some(String::new()); }
+pub(crate) fn decode_codepage(data: &[u8], cp: u32) -> Option<String> {
+    if data.is_empty() {
+        return Some(String::new());
+    }
+    let data_len = i32::try_from(data.len()).ok()?;
     let mut buf = vec![0u16; data.len()];
-    let n = unsafe { MultiByteToWideChar(cp,MB_ERR_INVALID_CHARS,data.as_ptr(),data.len() as i32,
-        buf.as_mut_ptr(),buf.len() as i32) };
-    if n == 0 { return None; }
+    let buf_len = i32::try_from(buf.len()).ok()?;
+    let n = unsafe {
+        MultiByteToWideChar(
+            cp,
+            MB_ERR_INVALID_CHARS,
+            data.as_ptr(),
+            data_len,
+            buf.as_mut_ptr(),
+            buf_len,
+        )
+    };
+    if n <= 0 {
+        return None;
+    }
     String::from_utf16(&buf[..n as usize]).ok()
 }
 
-fn encode(text:&str,cp:u32) -> Option<Vec<u8>> {
-    if text.is_empty() { return Some(Vec::new()); }
+pub(crate) fn encode_codepage(text: &str, cp: u32) -> Option<Vec<u8>> {
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
     let wide: Vec<_> = text.encode_utf16().collect();
-    let mut buf = vec![0; wide.len()*4];
-    let n = unsafe { WideCharToMultiByte(cp,0,wide.as_ptr(),wide.len() as i32,buf.as_mut_ptr(),buf.len() as i32,
-        std::ptr::null(),std::ptr::null_mut()) };
-    if n == 0 { return None; }
+    let wide_len = i32::try_from(wide.len()).ok()?;
+    let cap = wide.len().checked_mul(4)?;
+    let mut buf = vec![0u8; cap];
+    let buf_len = i32::try_from(buf.len()).ok()?;
+    // CP 54936 (GB18030) requires dwFlags = 0 and lpUsedDefaultChar = NULL per Win32 docs.
+    let (flags, used_ptr, mut used_default) = if cp == 54936 {
+        (0u32, std::ptr::null_mut(), 0i32)
+    } else {
+        (WC_NO_BEST_FIT_CHARS, std::ptr::null_mut(), 0i32)
+    };
+    let lp_used = if cp == 54936 { used_ptr } else { &mut used_default as *mut i32 };
+    let n = unsafe {
+        WideCharToMultiByte(
+            cp,
+            flags,
+            wide.as_ptr(),
+            wide_len,
+            buf.as_mut_ptr(),
+            buf_len,
+            std::ptr::null(),
+            lp_used,
+        )
+    };
+    if n <= 0 || used_default != 0 {
+        return None;
+    }
     buf.truncate(n as usize);
     Some(buf)
+}
+
+fn decode(data: &[u8], cp: u32) -> Option<String> {
+    decode_codepage(data, cp)
+}
+
+fn encode(text: &str, cp: u32) -> Option<Vec<u8>> {
+    encode_codepage(text, cp)
 }
 
 fn payload(file: &str, data:&[u8]) -> Result<Value> {
@@ -173,12 +247,12 @@ impl Repo<'_> {
         if page=="worktree-diff" {
             let requested = if scope.is_empty() {"auto"} else {scope};
             let mut selected = if requested=="staged" {"staged"} else if untracked {"untracked"} else {"unstaged"};
-            let mut text = self.diff_text(&file,prev,selected,8)?;
-            if text.is_empty() && requested=="auto" {
+            let mut bytes = self.diff_bytes(&file,prev,selected,8)?;
+            if bytes.is_empty() && requested=="auto" {
                 selected = "staged";
-                text = self.diff_text(&file,prev,selected,8)?;
+                bytes = self.diff_bytes(&file,prev,selected,8)?;
             }
-            return Ok(json!({"file":file,"previousFile":prev,"scope":selected,"requestedScope":requested,"diff":patch::lines(&text)}));
+            return Ok(json!({"file":file,"previousFile":prev,"scope":selected,"requestedScope":requested,"diff":patch::lines_from_bytes(&bytes)}));
         }
         let mut cur = payload(&file,&editor::read(Path::new(&self.path),&file,false)?)?;
         let conflict = item.is_some_and(|i|i.conflict);
@@ -198,7 +272,7 @@ impl Repo<'_> {
         let mut scope = "";
         if !cur.flag("readOnly") && !conflict && item.is_some_and(|i|i.unstaged) {
             scope = if untracked {"untracked"} else {"unstaged"};
-            diff = patch::lines(&self.diff_text(&file,prev,scope,0)?);
+            diff = patch::lines_from_bytes(&self.diff_bytes(&file,prev,scope,0)?);
         }
         cur["diffScope"] = json!(scope);
         cur["diffContext"] = json!(0);
@@ -216,4 +290,31 @@ fn attach_old(cur:&mut Value,file:&str,old:&Value,readonly:bool) {
     }
     cur["largeFile"] = json!(cur.flag("largeFile") || old.flag("largeFile"));
     cur["readOnly"] = json!(readonly || cur.flag("largeFile"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compare_wide_names_uses_natural_digit_order_and_is_transitive() {
+        let w = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+        let f2 = w("file2");
+        let f10 = w("file10");
+        let f100 = w("file100");
+        assert_eq!(compare_wide_names(&f2, &f10), std::cmp::Ordering::Less);
+        assert_eq!(compare_wide_names(&f10, &f2), std::cmp::Ordering::Greater);
+        assert_eq!(compare_wide_names(&f10, &f100), std::cmp::Ordering::Less);
+        assert_eq!(compare_wide_names(&f2, &f100), std::cmp::Ordering::Less);
+        assert_eq!(compare_wide_names(&f2, &f2), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn encode_codepage_rejects_unrepresentable_gbk_char_and_accepts_gb18030() {
+        assert!(encode_codepage("原文𠀀", 936).is_none());
+        let gb18030 = encode_codepage("原文𠀀", 54936).expect("gb18030 encodes ext-B");
+        assert_eq!(decode_codepage(&gb18030, 54936).as_deref(), Some("原文𠀀"));
+        let gbk = encode_codepage("中文测试", 936).expect("gbk encodes basic CJK");
+        assert_eq!(decode_codepage(&gbk, 936).as_deref(), Some("中文测试"));
+    }
 }

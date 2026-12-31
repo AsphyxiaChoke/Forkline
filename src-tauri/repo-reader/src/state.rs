@@ -7,10 +7,15 @@ const COLORS: [&str; 7] = ["#23c7b7","#ff7a67","#f0b85b","#5ca9ff","#9c7cff","#6
 const REFS: &str = "--format=%(refname)\t%(refname:short)\t%(objectname)\t%(objectname:short)\t%(committerdate:relative)\t%(committerdate:unix)\t%(creatordate:relative)\t%(objecttype)\t%(upstream:short)\t%(upstream:track)\t%(subject)";
 
 pub fn sample(page: &str, q: &Value) -> Result<Value> {
-    let mut v: Value = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/sample.json"))).unwrap();
+    let mut v: Value = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/sample.json")))
+        .map_err(|e| format!("示例仓库数据解析失败：{e}"))?;
     let selected = q.s("ref");
     let commits = v.rows("commits");
-    let commit = commits.iter().find(|c| c.s("sha") == q.s("sha")).unwrap_or(&commits[0]);
+    let commit = commits
+        .iter()
+        .find(|c| c.s("sha") == q.s("sha"))
+        .or_else(|| commits.first())
+        .ok_or("示例仓库缺少提交数据。")?;
     match page {
         "state" | "ref-state" => {
             let count = commits.len();
@@ -35,7 +40,7 @@ pub fn is_protected(branch: &str) -> bool {
     matches!(branch.to_ascii_lowercase().as_str(),"main"|"master"|"develop"|"development"|"dev"|"trunk")
 }
 
-fn digest(v: &Value) -> String { snapshot(&serde_json::to_vec(v).unwrap()) }
+fn digest(v: &Value) -> String { snapshot(&serde_json::to_vec(v).unwrap_or_default()) }
 
 fn disk(root: &Path, file: &str) -> Result<String> {
     if file.is_empty() { return Ok(String::new()); }
@@ -233,9 +238,14 @@ impl Repo<'_> {
             let (status,label) = if !init { ("uninitialized","未初始化") }
                 else if head != target { ("modified","提交不一致") } else { ("clean","已同步") };
             let sha = if init { &head } else { &target };
-            row.as_object_mut().unwrap().extend(json!({"path":path,"sha":sha,"shortSha":sha.get(..7).unwrap_or(""),
-                "status":status,"statusLabel":label,"summary":"","initialized":init,"dirtyCount":count,
-                "worktreeHead":head,"worktreeBranch":branch,"exists":dir.exists()}).as_object().unwrap().clone());
+            if let (Some(dst), Some(src)) = (
+                row.as_object_mut(),
+                json!({"path":path,"sha":sha,"shortSha":sha.get(..7).unwrap_or(""),
+                    "status":status,"statusLabel":label,"summary":"","initialized":init,"dirtyCount":count,
+                    "worktreeHead":head,"worktreeBranch":branch,"exists":dir.exists()}).as_object(),
+            ) {
+                dst.extend(src.clone());
+            }
             rows.push(row);
         }
         rows.sort_by(|a,b|a.s("path").cmp(b.s("path")));
@@ -396,7 +406,9 @@ impl Repo<'_> {
             if page == "ref-state" {
                 return Ok(json!({"repo":v["repo"],"commits":graph["commits"],"history":graph["history"]}));
             }
-            v.as_object_mut().unwrap().extend(graph.as_object().unwrap().clone());
+            if let (Some(dst), Some(src)) = (v.as_object_mut(), graph.as_object()) {
+                dst.extend(src.clone());
+            }
             self.add_sync(&mut v["sync"])?;
         }
         if progressive {
@@ -410,8 +422,10 @@ impl Repo<'_> {
         }
         let (trees,hash,info) = self.trees(full)?;
         v["worktreePruneSnapshot"] = json!(hash);
-        for (branch,row) in info.as_object().unwrap() {
-            v["branchInfo"][branch]["worktreePath"] = row["worktreePath"].clone();
+        if let Some(entries) = info.as_object() {
+            for (branch,row) in entries {
+                v["branchInfo"][branch]["worktreePath"] = row["worktreePath"].clone();
+            }
         }
         if full || page == "state-details" {
             v["branchCleanup"] = self.cleanup(&v);
@@ -432,5 +446,19 @@ impl Repo<'_> {
                 "worktreePruneSnapshot":hash,"tags":v["tags"]}));
         }
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_static_sample_state_is_valid_without_node() {
+        let state = sample("state", &Value::Null).expect("parse embedded sample state");
+        assert_eq!(state["repo"]["isSample"], true);
+        assert!(state["commits"].as_array().is_some_and(|rows| !rows.is_empty()));
+        assert!(state["branches"].as_array().is_some_and(|rows| !rows.is_empty()));
+        assert!(state["history"]["loaded"].as_u64().unwrap_or(0) > 0);
     }
 }

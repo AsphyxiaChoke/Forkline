@@ -12302,3 +12302,12 @@ Remove-Item -LiteralPath 'tests/helpers/layout-drag.js','docs/ISSUE_3_DRAG_PERFO
 - docs/RELEASE_v1.0.0.md：说明各个发布包的使用入口及验证范围。
 - progress.md：追加本次 Web 包构建及运行验证记录。
 - 回滚点为 affa360。可在干净工作区执行 git restore --source=affa360 -- scripts/build-portable.ps1 tests/portable-runtime.test.js docs/PACKAGING.md 恢复打包方式并提交，保留发布记录和已发布标签。
+
+
+## 2026-12-31 - Task: v1.1.0 Rust 桌面版转正、21/21 桌面桥接闭环、更新器与零 Node.js 构建收尾
+### What was done
+- Phase 1（P0 安全与稳定加固）：实现基于 `CreateMutexW` + Named Pipe 的原子单实例与二次启动切仓转发；实现 `http/https` 外链严格白名单与 `ShellExecuteW` 默认浏览器打开；引入仓库级 `RwLock` 读写并发保护与免锁控制面；清零非测试 Rust 生产代码 `.unwrap()`/`.expect()` 并引入 `ActiveOpGuard` 与 Win32 FFI 返回值检查；完善 GBK/GB18030 流式 UTF-8 跨块解码与字节无损按行/按块暂存补丁。
+- Phase 2A/2B（21/21 桌面桥接全对等 + 更新器）：转正 `productName = "Forkline"`、`identifier = "io.github.asphyxiachoke.forkline"`；实现便携 `<exe_dir>/data` 与安装 `%APPDATA%\forkline` 隔离及 `webview2` 子目录；落地 10 键原子偏好、最近仓库去重排序、5 档同步缩放与快捷键、Win32 DWM 原生标题栏变色、多屏防抖窗口状态、8 MiB 纯内存草稿恢复、独立单例 `"file-editor"` 窗口生命周期与 Tauri v2 最小 capabilities；基于原生 WinHTTP 实现真实 GitHub Release 检测（10 分钟缓存 + 302 回退 + 逐跳官方白名单）、便携版 SHA-256 流式校验与防 Zip Slip 解压、PE `MZ` 校验及无窗口事务替换/回滚助手，并补齐最后 4 项 `window.forklineDesktop` 更新桥接与 `/api/app-update*` 真实接口。
+- Phase 3（去 Node 构建、NSIS/WebView2、CI 与 v1.1.0 准备）：静态化 `shared/sample-state.json` 移除 `repo-reader/build.rs` 的 Node.js 调用；新增纯 PowerShell 便携打包脚本 `scripts/build-tauri-portable.ps1`；配置 `tauri.conf.json` NSIS 安装包与 `tauri.nsis.conf.json` 侧车部署，新增 WebView2 注册表 `pv` 预检；新增 `.github/workflows/rust-ci.yml` 与 `.github/workflows/release-rust.yml`；统一升版本号至 `1.1.0` 并补齐 `docs/RELEASE_v1.1.0.md` 与文档同步。
+### Notes
+- 本轮验证均在隔离临时 `CARGO_TARGET_DIR` 与无 Node.js 子环境中完成，暂不执行 `git commit`/`git tag`/`git push`，待独立盲审复核后发布 `v1.1.0`。

@@ -116,4 +116,19 @@ mod tests {
         assert!(plan("pick abc12345 A\npick abc12345 A\n", &edits).is_err());
         assert!(plan("pick abc1234 A\npick abc12346 B\n", &edits).is_err());
     }
+
+    #[test]
+    fn rejects_empty_reword_summary_and_invalid_mode() {
+        let empty_summary = serde_json::from_str::<Vec<Edit>>(
+            r#"[{"sha":"abc12345","mode":"reword","summary":"   "}]"#,
+        )
+        .unwrap();
+        assert!(plan("pick abc12345 A\n", &empty_summary).is_err());
+
+        let invalid_mode = serde_json::from_str::<Vec<Edit>>(
+            r#"[{"sha":"abc12345","mode":"exec"}]"#,
+        )
+        .unwrap();
+        assert!(plan("pick abc12345 A\n", &invalid_mode).is_err());
+    }
 }

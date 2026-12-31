@@ -1,0 +1,155 @@
+name: Build Windows Rust desktop packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to package
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-rust-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows-rust:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
+    steps:
+      - name: Resolve release tag
+        id: release
+        shell: pwsh
+        run: |
+          $tag = if ('${{ github.event_name }}' -eq 'release') {
+            '${{ github.event.release.tag_name }}'
+          } else {
+            '${{ inputs.tag }}'
+          }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag: $tag"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$($tag.Substring(1))" >> $env:GITHUB_OUTPUT
+
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify tag matches Rust and Tauri versions
+        shell: pwsh
+        run: |
+          $expected = '${{ steps.release.outputs.version }}'
+          $tauriConf = Get-Content -Raw -Encoding UTF8 src-tauri/tauri.conf.json | ConvertFrom-Json
+          if ([string]$tauriConf.version -ne $expected) {
+            throw "tauri.conf.json version $($tauriConf.version) does not match tag v$expected"
+          }
+          foreach ($manifest in @('src-tauri/Cargo.toml', 'src-tauri/backend/Cargo.toml', 'src-tauri/repo-reader/Cargo.toml')) {
+            $raw = Get-Content -Raw -Encoding UTF8 $manifest
+            $m = [regex]::Match($raw, '(?m)^version\s*=\s*"([^"]+)"')
+            if (-not $m.Success -or $m.Groups[1].Value -ne $expected) {
+              throw "$manifest version does not match tag v$expected"
+            }
+          }
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Run Rust workspace tests
+        run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
+
+      - name: Run Clippy with warnings denied
+        run: cargo clippy --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+
+      - name: Build Rust portable ZIP and SHA-256
+        shell: pwsh
+        run: |
+          ./scripts/build-tauri-portable.ps1 -OutputDir dist/rust-release
+
+      - name: Cache Tauri CLI binary
+        id: cache-tauri-cli
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-tauri.exe
+          key: ${{ runner.os }}-tauri-cli-v2
+
+      - name: Install Tauri CLI
+        if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Stage sidecar helper and build Rust NSIS installer
+        shell: pwsh
+        run: |
+          $version = '${{ steps.release.outputs.version }}'
+          New-Item -ItemType Directory -Path src-tauri/binaries -Force | Out-Null
+          Copy-Item -LiteralPath src-tauri/target/release/forkline-git-editor.exe `
+            -Destination src-tauri/binaries/forkline-git-editor-x86_64-pc-windows-msvc.exe -Force
+
+          Push-Location src-tauri
+          try {
+            cargo tauri build --bundles nsis --config tauri.nsis.conf.json -- --locked
+            if ($LASTEXITCODE -ne 0) {
+              throw "cargo tauri build failed with exit code $LASTEXITCODE"
+            }
+          } finally {
+            Pop-Location
+          }
+
+          $nsis = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe -File -ErrorAction Stop | Select-Object -First 1
+          $outInstaller = "dist/rust-release/Forkline-Rust-Setup-$version-windows-x64.exe"
+          Copy-Item -LiteralPath $nsis.FullName -Destination $outInstaller -Force
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $outInstaller).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText(
+            "$outInstaller.sha256",
+            "$hash  $([IO.Path]::GetFileName($outInstaller))`n",
+            [Text.Encoding]::ASCII
+          )
+
+      - name: Upload Rust workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Forkline-windows-rust
+          path: |
+            dist/rust-release/Forkline-v*-windows-x64-rust-portable.zip
+            dist/rust-release/Forkline-v*-windows-x64-rust-portable.zip.sha256
+            dist/rust-release/Forkline-Rust-Setup-*-windows-x64.exe
+            dist/rust-release/Forkline-Rust-Setup-*-windows-x64.exe.sha256
+
+      - name: Attach Rust assets to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ steps.release.outputs.tag }}'
+          $releaseJson = gh release view $tag --json assets 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "GitHub Release $tag does not exist yet; skipping upload (artifacts remain attached to workflow run)."
+            exit 0
+          }
+          $existing = @(($releaseJson | ConvertFrom-Json).assets | ForEach-Object { $_.name })
+          $candidates = Get-ChildItem dist/rust-release -File | Where-Object {
+            $_.Name -match '^Forkline-(v.+-windows-x64-rust-portable\.zip|Rust-Setup-.+-windows-x64\.exe)(\.sha256)?$'
+          }
+          $toUpload = @($candidates | Where-Object { $existing -notcontains $_.Name } | ForEach-Object { $_.FullName })
+          if ($toUpload.Count -eq 0) {
+            Write-Host "All Rust release assets are already uploaded to $tag."
+            exit 0
+          }
+          gh release upload $tag @toUpload

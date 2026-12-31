@@ -31,7 +31,7 @@ pub fn replay_args(revert: bool, target: String, parent_line: String, mainline: 
     let mut args = vec![if revert { "revert" } else { "cherry-pick" }.into()];
     if parents > 1 {
         if !mainline.is_finite() || mainline < 1.0 || mainline > parents as f64 || mainline.fract() != 0.0 {
-            return Err(String::from(format!("请选择 merge 提交主线：1-{parents}")));
+            return Err(format!("请选择 merge 提交主线：1-{parents}"));
         }
         args.extend(["-m".into(), mainline.to_string()]);
     }
@@ -174,7 +174,7 @@ pub fn stash_push_args(status: String, message: String, paths: Vec<String>) -> R
             _ => continue,
         };
         if untracked.contains(removed) && (paths.is_empty() || included) {
-            return Err(String::from(format!("当前路径 {removed} 同时存在“已暂存删除/重命名旧路径”和“未跟踪重建”。Git stash -u 会生成无法查看或应用的储藏。请先取消暂存删除，或把重建文件改名后再储藏。")));
+            return Err(format!("当前路径 {removed} 同时存在“已暂存删除/重命名旧路径”和“未跟踪重建”。Git stash -u 会生成无法查看或应用的储藏。请先取消暂存删除，或把重建文件改名后再储藏。"));
         }
     }
     let mut args = vec!["stash".into(), "push".into(), "-u".into(), "-m".into(), message];
@@ -184,7 +184,7 @@ pub fn stash_push_args(status: String, message: String, paths: Vec<String>) -> R
         }
         for file in &paths {
             if let Some(item) = moved.get(file.as_str()) {
-                return Err(String::from(format!("所选文件包含已暂存重命名：{} -> {}。Git 不支持只储藏这个重命名的一部分，请改用“储藏全部”，或先取消暂存后再选择要储藏的文件。", item.previous_file, item.file)));
+                return Err(format!("所选文件包含已暂存重命名：{} -> {}。Git 不支持只储藏这个重命名的一部分，请改用“储藏全部”，或先取消暂存后再选择要储藏的文件。", item.previous_file, item.file));
             }
         }
         args.push("--".into());
@@ -271,4 +271,29 @@ pub fn apply_patch_steps(file: String, stage: bool) -> Vec<Vec<String>> {
     let mut check = apply.clone();
     check.insert(1, "--check".into());
     vec![check, apply]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_ref_sanitizes_branch_and_appends_attempt_suffix() {
+        let first = recovery_ref(
+            "refs/forkline/recovery".into(),
+            "20261231-140000".into(),
+            "feat/中文 分支".into(),
+            "commit".into(),
+            0,
+        );
+        let second = recovery_ref(
+            "refs/forkline/recovery".into(),
+            "20261231-140000".into(),
+            "feat/中文 分支".into(),
+            "commit".into(),
+            1,
+        );
+        assert_eq!(first, "refs/forkline/recovery/20261231-140000/feat_/commit");
+        assert_eq!(second, "refs/forkline/recovery/20261231-140000/feat_/commit-2");
+    }
 }

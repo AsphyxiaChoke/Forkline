@@ -24,3 +24,32 @@ pub fn scan(current: &Path) -> io::Result<Directory> {
     }
     Ok(Directory { ancestor, entries })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_detects_ancestor_repo_and_child_repos_and_skips_dot_git() {
+        let root = std::env::temp_dir().join(format!("forkline-browse-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("child-repo/.git")).unwrap();
+        fs::create_dir_all(root.join("linked-wt")).unwrap();
+        fs::write(root.join("linked-wt/.git"), b"gitdir: ../child-repo/.git/worktrees/wt").unwrap();
+        fs::create_dir_all(root.join("plain-dir")).unwrap();
+
+        let top = scan(&root).unwrap();
+        assert!(top.ancestor.is_none());
+        assert_eq!(top.entries.len(), 3);
+        assert!(top.entries.iter().any(|(p, is_git)| p.ends_with("child-repo") && *is_git));
+        assert!(top.entries.iter().any(|(p, is_git)| p.ends_with("linked-wt") && *is_git));
+        assert!(top.entries.iter().any(|(p, is_git)| p.ends_with("plain-dir") && !*is_git));
+
+        let sub = root.join("child-repo/nested");
+        fs::create_dir_all(&sub).unwrap();
+        let nested = scan(&sub).unwrap();
+        assert_eq!(nested.ancestor.as_deref(), Some(root.join("child-repo").as_path()));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

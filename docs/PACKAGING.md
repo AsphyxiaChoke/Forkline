@@ -1,17 +1,18 @@
 # Forkline Windows 发布包
 
-v1.0.0 增加 Rust 桌面版。v0.4.22 及以前的 `*-portable.zip` 是 Web 包，已有附件和标签不改名、不覆盖。
+v1.1.0 将 Rust（Tauri v2）桌面版正式转正为 `Forkline`，提供便携 ZIP 与独立 NSIS 安装包，且构建与运行全程不依赖 Node.js。v0.4.22 及以前的 `*-portable.zip` 是 Web 包，已有附件和标签不改名、不覆盖。
 
 | 类型 | 文件 | 启动 / 更新 |
 | --- | --- | --- |
-| Rust 桌面版 | `Forkline-v<version>-windows-x64-rust.zip` | 解压后运行 Forkline-Preview.exe，连同历史编辑助手一起升级 |
+| Rust 便携版（推荐） | `Forkline-v<version>-windows-x64-rust-portable.zip` | 解压后运行 `Forkline.exe`（同目录保留 `forkline-git-editor.exe` 与 `forkline-portable.json`）；内置 SHA-256 校验安全替换，保留 `data/` |
+| Rust 安装版 | `Forkline-Rust-Setup-<version>-windows-x64.exe` | 当前用户 NSIS 安装；复用 `%APPDATA%\forkline`，引导前往 GitHub Release 下载新版安装包 |
 | Electron 安装版 | `Forkline-Setup-<version>-windows-x64.exe` | 安装后运行；electron-updater / NSIS |
 | Electron 绿色版（免安装） | `Forkline-v<version>-windows-x64-portable.zip` | 解压运行 Forkline.exe；ZIP 替换 |
 | Web 包 | `Forkline-v<version>-windows-x64-web.zip` | Forkline.cmd；Git 快进 |
 
 各版本均要求系统提供 Git。GitHub 自动生成的 Source code ZIP 仍是源码快照。
 
-Rust 包按[桌面版说明](Tauri桌面预览版.md)从干净的产品标签构建。核对主程序文件版本、设置页版本与标签一致后，按上表命名 ZIP 并生成同名 `.sha256`。v1.0.0 以 `*-rust.zip` 为准，早期的 `*-rust-preview.zip` 对应 0.4.24。
+Rust 桌面版按[Rust 桌面版说明](Tauri桌面预览版.md)通过纯 PowerShell 脚本 `scripts/build-tauri-portable.ps1` 构建（零 Node.js 依赖），由 `.github/workflows/rust-ci.yml` 与 `.github/workflows/release-rust.yml` 执行测试、`clippy -D warnings`、便携 ZIP 与 `Forkline-Rust-Setup-<version>-windows-x64.exe` 打包发布。历史版本说明：`v1.0.0` 曾使用 `*-rust.zip`，早期 `0.4.24` 曾使用 `*-rust-preview.zip`。
 
 ## Web 便携包
 

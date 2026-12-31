@@ -26,10 +26,11 @@ pub fn file_snapshot(path: &Path) -> Result<String, String> {
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut hex = String::with_capacity(64);
-    for byte in bytes {
-        write!(&mut hex, "{byte:02x}").unwrap();
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        hex.push(HEX[(byte >> 4) as usize] as char);
+        hex.push(HEX[(byte & 0x0f) as usize] as char);
     }
     hex
 }
@@ -202,5 +203,54 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"external");
         fs::remove_file(path).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn snapshot_hex_digest_matches_known_sha256() {
+        assert_eq!(
+            snapshot(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            snapshot(b"hello"),
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
+    }
+
+    #[test]
+    fn rejects_dot_git_and_parent_traversal_paths() {
+        let dir = std::env::temp_dir().join(format!("forkline-path-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::write(dir.join(".git/config"), b"[core]").unwrap();
+
+        assert!(read(&dir, ".git/config", true).is_err());
+        assert!(read(&dir, ".git./config", true).is_err());
+        assert!(read(&dir, "../outside.txt", true).is_err());
+        assert!(read(&dir, "C:\\Windows\\win.ini", true).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn utf8_detects_bom_line_endings_and_rejects_binary() {
+        let crlf = utf8(b"\xef\xbb\xbfline1\r\nline2\r\n").unwrap().unwrap();
+        assert!(crlf.bom);
+        assert_eq!(crlf.line_ending, "crlf");
+        assert_eq!(crlf.content, "line1\r\nline2\r\n");
+
+        let lf = utf8(b"alpha\nbeta\n").unwrap().unwrap();
+        assert!(!lf.bom);
+        assert_eq!(lf.line_ending, "lf");
+
+        assert!(utf8(b"bin\0data").is_err());
+        // 非 UTF-8（GBK）且无 BOM 返回 Ok(None) 交由旧编码路径。
+        assert!(utf8(&[0xD6, 0xD0, 0xCE, 0xC4]).unwrap().is_none());
+    }
+
+    #[test]
+    fn encode_utf8_preserves_bom_and_normalizes_line_endings() {
+        let encoded = encode_utf8("甲\n乙\r\n丙\r", "crlf", true);
+        assert_eq!(encoded, b"\xef\xbb\xbf\xe7\x94\xb2\r\n\xe4\xb9\x99\r\n\xe4\xb8\x99\r\n");
     }
 }

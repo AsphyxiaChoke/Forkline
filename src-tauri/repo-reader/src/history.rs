@@ -48,7 +48,7 @@ impl Repo<'_> {
             let counts = self.value(&["rev-list","--left-right","--count",&format!("{a}...{b}")])?;
             let mut nums = counts.split_whitespace().filter_map(|v| v.parse::<usize>().ok());
             return Ok(json!({"ok":true,"base":base,"head":head,"baseSha":a,"headSha":b,
-                "baseShort":&a[..7],"headShort":&b[..7],"mergeBase":merge,"mergeBaseShort":merge.get(..7).unwrap_or(""),
+                "baseShort":a.get(..7).unwrap_or(&a),"headShort":b.get(..7).unwrap_or(&b),"mergeBase":merge,"mergeBaseShort":merge.get(..7).unwrap_or(""),
                 "baseOnlyCount":nums.next(),"headOnlyCount":nums.next(),
                 "baseOnlyCommits":self.basic_log(&format!("{b}..{a}"),40)?,
                 "headOnlyCommits":self.basic_log(&format!("{a}..{b}"),40)?,
@@ -58,7 +58,7 @@ impl Repo<'_> {
         }
         if page=="stash" {
             let r = q.s("ref");
-            if !self.stashes()?.as_array().unwrap().iter().any(|v|v.s("ref")==r) {return Err("储藏已经变化，请刷新".into());}
+            if !self.stashes()?.as_array().map(Vec::as_slice).unwrap_or_default().iter().any(|v|v.s("ref")==r) {return Err("储藏已经变化，请刷新".into());}
             return Ok(json!({"ref":r,"files":changes(&self.git(&["stash","show","--include-untracked","--name-status",r])?),
                 "diff":patch::lines(&self.git(&["stash","show","--include-untracked","-p","--no-ext-diff","-U8",r])?)}));
         }
@@ -119,7 +119,9 @@ impl Repo<'_> {
                                 item["change"] = change["state"].clone();
                                 item["previousFile"] = change["previousFile"].clone();
                             }
-                            if item.rows("files").len()<40 { item["files"].as_array_mut().unwrap().push(change); }
+                            if let Some(files) = item["files"].as_array_mut() {
+                                if files.len()<40 { files.push(change); }
+                            }
                         }
                     }
                 }
@@ -143,7 +145,7 @@ impl Repo<'_> {
                     "author-time" => row["time"] = json!(local_time(value.parse::<u64>().unwrap_or_default().saturating_mul(1000))),
                     _ if key.len()==40 && oid(key).is_ok() => {
                         let n = value.split_whitespace().nth(1).and_then(|v|v.parse::<usize>().ok()).unwrap_or(rows.len()+1);
-                        row = json!({"sha":key,"short":&key[..7],"line":n});
+                        row = json!({"sha":key,"short":key.get(..7).unwrap_or(key),"line":n});
                     }
                     _=>{}
                 }
@@ -184,7 +186,9 @@ impl Repo<'_> {
             let target = self.basic_log(&sha,1)?.into_iter().next().ok_or("未找到目标提交")?;
             let parents = target.rows("parents");
             if parents.len()>1 {blockers.push("暂不支持对 merge 提交执行历史编辑。");}
-            let parent = if let Some(p) = parents.first() {self.basic_log(p.as_str().unwrap(),1)?.remove(0)} else {Value::Null};
+            let parent = if let Some(p) = parents.first().and_then(Value::as_str) {
+                self.basic_log(p,1)?.into_iter().next().unwrap_or(Value::Null)
+            } else { Value::Null };
             let combine = matches!(mode,"fixup"|"squash");
             if combine && parent.is_null() {blockers.push("根提交没有父提交，不能合并进父提交。");}
             let depth = self.value(&["rev-list","--count",&format!("{sha}..HEAD")])?.parse::<usize>().map_err(|e|e.to_string())?;
@@ -235,7 +239,8 @@ impl Repo<'_> {
         } else {
             let helper = std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("forkline-git-editor.exe");
             if !helper.is_file(){return Err("缺少历史编辑助手，请重新解压完整程序。".into());}
-            let plan = Temp::write(&serde_json::to_vec(edits).unwrap())?;
+            let plan_bytes = serde_json::to_vec(edits).map_err(|e|e.to_string())?;
+            let plan = Temp::write(&plan_bytes)?;
             let editor = if reword {r#""$FORKLINE_GIT_EDITOR" message"#} else {":"};
             self.git_env(&["rebase","-i",preview.s("upstream")],&[
                 ("FORKLINE_GIT_EDITOR",&helper.to_string_lossy().replace('\\',"/")),

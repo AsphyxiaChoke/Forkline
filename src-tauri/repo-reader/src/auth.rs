@@ -106,7 +106,7 @@ impl Repo<'_> {
         let remotes: Vec<_> = self.remotes()?.iter().map(remote_summary).collect();
         let key = format!("{}:{}",self.path,json!(remotes));
         if !refresh {
-            if let Some((previous,start,data)) = &self.host.state.lock().unwrap().auth {
+            if let Some((previous,start,data)) = &self.host.lock_state().auth {
                 if previous==&key && start.elapsed().as_secs()<60 {
                     let mut cached = data.clone();
                     cached["cached"] = json!(true);
@@ -118,7 +118,7 @@ impl Repo<'_> {
         let mut cmd = Command::new("ssh-add.exe");
         cmd.arg("-l");
         let probe = self.execute(cmd,"ssh-add -l",5);
-        let text = match &probe { Ok(bytes)=>String::from_utf8_lossy(bytes).trim().to_string(),Err(e)=>e.clone() };
+        let text = match &probe { Ok(bytes)=>git::decode_text(bytes).trim().to_string(),Err(e)=>e.clone() };
         let count = if probe.is_ok() {text.lines().count()} else {0};
         let message = if count>0 {format!("ssh-agent 已加载 {count} 个 key。")} else if text.contains("no identities") {
             "ssh-agent 可用，但没有加载 key。".into()
@@ -165,7 +165,7 @@ impl Repo<'_> {
             "ssh":ssh,"agent":agent,"credentialManager":gcm,"checkedAt":local_time(now()),"cached":false,"cacheExpiresAt":local_time(now()+60000),
             "systemCredentialManager":{"available":true,"canOpen":true,"name":"Windows 凭据管理器","message":"可打开 Windows 凭据管理器查看或更新 Git HTTPS 登录信息。"},
             "commands":commands});
-        self.host.state.lock().unwrap().auth = Some((key,Instant::now(),data.clone()));
+        self.host.lock_state().auth = Some((key,Instant::now(),data.clone()));
         Ok(data)
     }
 }
