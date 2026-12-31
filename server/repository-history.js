@@ -78,6 +78,16 @@ function createRepositoryHistoryService(options) {
     }
     const repoPath = currentRepo;
     const target = await resolveCommit(sha, repoPath);
+    const parents = (await git(repoPath, [
+      "rev-list",
+      "--parents",
+      "-n",
+      "1",
+      target,
+    ])).trim().split(/\s+/).filter(Boolean);
+    if (parents.length > 2) {
+      throw new Error("合并提交没有单一补丁可导出，请选择普通提交。");
+    }
     const [patch, shortOutput, subjectOutput] = await Promise.all([
       git(repoPath, ["format-patch", "-1", "--stdout", target], { maxBuffer: 1024 * 1024 * 12 }),
       git(repoPath, ["rev-parse", "--short", target], { timeout: 60000 }),

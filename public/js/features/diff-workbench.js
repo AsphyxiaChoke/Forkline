@@ -250,13 +250,15 @@ function openDiffModal() {
     toast(t("没有可最大化的对照内容"));
     return;
   }
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.diffModal)) return;
   els.diffModalTitle.textContent = state.activeDiff.title || t("变更对照");
   els.diffModalPath.textContent = state.activeDiff.path || "";
   if (!state.diffModalRenderLimit) state.diffModalRenderLimit = SIDE_DIFF_INITIAL_RENDER_LINES;
   renderDiffModalBody();
   els.diffModal.classList.add("show");
   els.diffModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
 }
 
 function renderDiffModalBody() {

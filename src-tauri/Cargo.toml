@@ -1,0 +1,21 @@
+[workspace]
+members = ["backend", "repo-reader"]
+resolver = "2"
+
+[package]
+name = "forkline-preview"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+forkline-repo-reader = { path = "repo-reader" }
+serde_json = "1"
+tauri = { version = "2", default-features = false, features = ["wry", "custom-protocol"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+strip = true

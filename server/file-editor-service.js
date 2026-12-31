@@ -13,6 +13,7 @@ function createFileEditorService(options) {
   const {
     git,
     gitBuffer,
+    nativeBackend,
     getCurrentRepo,
     readStatusFileForDiff,
     readWorktreeDiffOutput,
@@ -106,7 +107,7 @@ function createFileEditorService(options) {
 
   async function readEditableWorktreeFile(filePath, previousFilePath = "", repoPath = getCurrentRepo()) {
     const target = resolveReadableWorktreeFile(filePath, repoPath);
-    const buffer = fs.readFileSync(target.fullPath);
+    const buffer = nativeBackend ? nativeBackend.readEditorFile(repoPath, target.file, false) : fs.readFileSync(target.fullPath);
     const current = editableWorktreeFilePayload(target.file, buffer);
     const largeFile = current.byteLength > FILE_EDITOR_MAX_BYTES;
     const status = await readStatusFileForDiff(target.file, "any", repoPath);
@@ -222,26 +223,33 @@ function createFileEditorService(options) {
     }
     if (typeof body.content !== "string") throw new Error("文件内容不合法，请重新打开文件后再试。");
 
-    const currentBuffer = fs.readFileSync(target.fullPath);
+    const currentBuffer = nativeBackend ? nativeBackend.readEditorFile(repoPath, target.file, true) : fs.readFileSync(target.fullPath);
     const current = editableWorktreeFilePayload(target.file, currentBuffer);
     if (current.snapshot !== expectedSnapshot) {
       throw new Error("文件已被其他程序修改，本次内容尚未保存。请重新打开文件，确认最新内容后再编辑。");
     }
 
-    const normalized = normalizeEditableLineEndings(body.content, current.lineEnding);
-    const contentBuffer = encodeEditableContent(normalized, current.encoding);
-    const nextBuffer = current.bom
-      ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), contentBuffer])
-      : contentBuffer;
+    let nextBuffer;
+    if (nativeBackend && current.encoding === "utf-8") {
+      nextBuffer = nativeBackend.encodeEditorUtf8(body.content, current.lineEnding, current.bom);
+    } else {
+      const normalized = normalizeEditableLineEndings(body.content, current.lineEnding);
+      const contentBuffer = encodeEditableContent(normalized, current.encoding);
+      nextBuffer = current.bom
+        ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), contentBuffer])
+        : contentBuffer;
+    }
     if (nextBuffer.length > FILE_EDITOR_MAX_BYTES) {
       throw new Error("文件保存后超过 1 MiB，当前编辑器暂不支持这么大的文件。");
     }
 
-    writeEditableFileAtomically(target.fullPath, nextBuffer, expectedSnapshot);
-    return {
-      ...editableWorktreeFilePayload(target.file, nextBuffer),
-      output: "文件已保存",
-    };
+    const saved = editableWorktreeFilePayload(target.file, nextBuffer);
+    if (nativeBackend) {
+      nativeBackend.saveEditorFile(repoPath, target.file, nextBuffer, expectedSnapshot);
+    } else {
+      writeEditableFileAtomically(target.fullPath, nextBuffer, expectedSnapshot);
+    }
+    return { ...saved, output: "文件已保存" };
   }
 
   function writeEditableFileAtomically(fullPath, buffer, expectedSnapshot) {
@@ -282,6 +290,7 @@ function createFileEditorService(options) {
     const repoRoot = path.resolve(repoPath);
     const fullPath = path.resolve(repoRoot, file);
     if (!isPathInside(repoRoot, fullPath)) throw new Error("文件路径不合法");
+    if (nativeBackend) return { file, fullPath };
 
     let stat;
     try {
@@ -307,6 +316,10 @@ function createFileEditorService(options) {
   }
 
   function editableWorktreeFilePayload(file, buffer) {
+    if (nativeBackend) {
+      const text = nativeBackend.editorUtf8(buffer);
+      if (text) return { file, ...text, encoding: "utf-8", byteLength: buffer.length };
+    }
     const decoded = decodeEditableBuffer(buffer);
     return {
       file,
@@ -359,7 +372,14 @@ function createFileEditorService(options) {
   }
 
   function encodeEditableContent(content, encoding) {
-    if (encoding === "gbk" || encoding === "gb18030") return iconv.encode(content, encoding);
+    if (encoding === "gbk" || encoding === "gb18030") {
+      const encoded = iconv.encode(content, encoding);
+      // 转码器会把无法表示的字符替换成问号，写入前先核对原文。
+      if (iconv.decode(encoded, encoding) !== content) {
+        throw new Error(`${encoding.toUpperCase()} 无法表示部分字符，文件未保存。请修改这些字符后重试。`);
+      }
+      return encoded;
+    }
     return Buffer.from(content, "utf8");
   }
 

@@ -8,11 +8,10 @@
   display: grid;
   gap: 10px;
   min-width: 0;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--line-soft);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--field) 90%, var(--surface));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.028);
+  background: var(--card);
 }
 
 .settings-card-head {
@@ -41,7 +40,7 @@
 .settings-card-head strong {
   color: var(--text);
   font-size: 14px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .settings-card-head span {
@@ -64,15 +63,18 @@
   background: var(--panel-2);
   color: var(--muted);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   text-overflow: clip;
   white-space: nowrap;
 }
 
 .settings-update-status.current {
-  border-color: rgba(var(--teal-rgb), 0.48);
-  background: rgba(var(--teal-rgb), 0.1);
-  color: var(--teal);
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--quiet);
+  font-weight: 500;
 }
 
 .settings-update-status.available {
@@ -114,7 +116,8 @@
   overflow-wrap: anywhere;
   color: var(--text);
   font-size: 16px;
-  font-weight: 900;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-update-actions {
@@ -156,7 +159,7 @@
   flex: 0 0 auto;
   color: var(--teal);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .settings-update-progress-track {
@@ -246,7 +249,7 @@
   color: var(--teal);
   font-family: var(--font-code);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -277,18 +280,17 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--panel-2);
   color: var(--text);
   text-align: left;
-  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .settings-choice:hover,
 .settings-choice.active {
-  border-color: rgba(var(--teal-rgb), 0.66);
-  background: color-mix(in srgb, var(--panel-3) 84%, var(--teal) 16%);
-  box-shadow: 0 0 0 1px rgba(var(--teal-rgb), 0.08);
+  border-color: var(--teal);
+  background: var(--row-selected);
 }
 
 .settings-choice strong,
@@ -336,11 +338,21 @@
   grid-template-columns: minmax(0, 1fr) minmax(56px, auto);
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.settings-repo-row:hover {
+  border-color: var(--line);
+  background: var(--row-hover);
 }
 
 .settings-repo-row > div {

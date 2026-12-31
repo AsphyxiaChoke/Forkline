@@ -348,7 +348,8 @@ function cleanRemoteWebPath(value) {
 function closeMainlineModal() {
   els.mainlineModal.classList.remove("show");
   els.mainlineModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   state.mainlineAction = "";
   state.mainlineCommitSha = "";
   els.mainlineOptions.innerHTML = "";
@@ -357,6 +358,7 @@ function closeMainlineModal() {
 function closeTagModal() {
   els.tagModal.classList.remove("show");
   els.tagModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   state.tagTargetSha = "";
 }

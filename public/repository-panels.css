@@ -17,7 +17,7 @@
   overflow: auto;
   padding: 6px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
   scrollbar-color: var(--scroll) transparent;
   scrollbar-width: thin;
@@ -29,37 +29,39 @@
 .reflog-row {
   display: grid;
   gap: 4px;
+  width: 100%;
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--panel-2);
   color: var(--text);
+  cursor: pointer;
   text-align: left;
 }
 
 .stash-row:hover,
 .stash-row.active {
-  border-color: rgba(240, 184, 91, 0.55);
-  background: rgba(240, 184, 91, 0.08);
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
 }
 
 .tag-row:hover,
 .tag-row.active {
-  border-color: rgba(92, 169, 255, 0.55);
-  background: rgba(92, 169, 255, 0.08);
+  border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
 }
 
 .recovery-row:hover,
 .recovery-row.active {
-  border-color: rgba(156, 124, 255, 0.55);
-  background: rgba(156, 124, 255, 0.08);
+  border-color: color-mix(in srgb, var(--violet) 55%, transparent);
+  background: color-mix(in srgb, var(--violet) 8%, transparent);
 }
 
 .reflog-row:hover,
 .reflog-row.active {
-  border-color: rgba(35, 199, 183, 0.5);
-  background: rgba(35, 199, 183, 0.07);
+  border-color: color-mix(in srgb, var(--teal) 50%, transparent);
+  background: color-mix(in srgb, var(--teal) 7%, transparent);
 }
 
 .reflog-section {
@@ -104,7 +106,7 @@
 .reflog-section-head strong {
   color: var(--text);
   font-size: 12px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .reflog-section-head span,
@@ -112,7 +114,7 @@
   color: var(--quiet);
   font-size: 11px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .recovery-filterbar {
@@ -122,7 +124,7 @@
   min-width: 0;
   padding: 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
@@ -133,18 +135,18 @@
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   outline: none;
   background: var(--panel-2);
   color: var(--text);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .recovery-filterbar input:focus,
 .recovery-filterbar select:focus {
-  border-color: rgba(156, 124, 255, 0.7);
-  box-shadow: 0 0 0 2px rgba(156, 124, 255, 0.14);
+  border-color: color-mix(in srgb, var(--violet) 70%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--violet) 14%, transparent);
 }
 
 .recovery-filter-actions {
@@ -164,7 +166,7 @@
   overflow: hidden;
   color: var(--quiet);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -174,9 +176,9 @@
   gap: 8px;
   min-width: 0;
   padding: 8px;
-  border: 1px solid rgba(156, 124, 255, 0.28);
-  border-radius: 8px;
-  background: rgba(156, 124, 255, 0.07);
+  border: 1px solid color-mix(in srgb, var(--violet) 28%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--violet) 7%, transparent);
 }
 
 .recovery-retention-head,
@@ -192,7 +194,7 @@
   min-width: 0;
   color: var(--text);
   font-size: 12px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .recovery-retention-head span,
@@ -201,7 +203,7 @@
   overflow: hidden;
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -222,11 +224,11 @@
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--panel-2);
   color: var(--muted);
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .recovery-retention-rule input {
@@ -240,12 +242,12 @@
   background: var(--field);
   color: var(--text);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .recovery-retention-rule input:focus {
-  border-color: rgba(156, 124, 255, 0.72);
-  box-shadow: 0 0 0 2px rgba(156, 124, 255, 0.16);
+  border-color: color-mix(in srgb, var(--violet) 72%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--violet) 16%, transparent);
 }
 
 .recovery-retention-rule em {
@@ -263,7 +265,7 @@
   min-height: 42px;
   padding: 6px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--panel-2);
   cursor: pointer;
 }
@@ -291,14 +293,14 @@
 .recovery-auto-prune span {
   color: var(--text);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .recovery-auto-prune em {
   color: var(--quiet);
   font-size: 10px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .recovery-retention-actions .mini-btn {
@@ -312,9 +314,9 @@
   gap: 6px;
   min-width: 0;
   padding: 8px;
-  border: 1px solid rgba(240, 99, 99, 0.24);
-  border-radius: 8px;
-  background: rgba(240, 99, 99, 0.06);
+  border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
 }
 
 .recovery-retention-preview-head,
@@ -329,14 +331,14 @@
 .recovery-retention-preview-head strong {
   color: var(--danger);
   font-size: 12px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .recovery-retention-preview-head span,
 .recovery-retention-more {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .recovery-retention-preview-list {
@@ -366,22 +368,22 @@
 .recovery-retention-preview-row strong {
   color: var(--text);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .recovery-retention-preview-row span,
 .recovery-retention-preview-row small {
   color: var(--quiet);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .recovery-retention-preview-row em {
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 10px;
   font-style: normal;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .stash-row-top {
@@ -413,7 +415,7 @@
 .stash-message {
   color: var(--muted);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .stash-detail,
@@ -482,15 +484,15 @@
   min-width: 0;
   margin: -4px 0 14px;
   padding: 10px;
-  border: 1px solid rgba(240, 99, 99, 0.45);
-  border-radius: 8px;
-  background: rgba(240, 99, 99, 0.08);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
 .sync-warning strong {
   color: var(--danger);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .sync-warning span {
@@ -506,9 +508,9 @@
   min-width: 0;
   margin: 0 0 14px;
   padding: 10px;
-  border: 1px solid rgba(92, 169, 255, 0.3);
-  border-radius: 8px;
-  background: rgba(92, 169, 255, 0.06);
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
 }
 
 .pr-card-muted {
@@ -544,25 +546,25 @@
 .pr-card-head strong {
   color: var(--text);
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .pr-card-head span {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .pr-route {
   flex: 0 1 auto;
   max-width: 48%;
   padding: 3px 8px;
-  border: 1px solid rgba(92, 169, 255, 0.34);
-  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--blue) 34%, transparent);
+  border-radius: 4px;
   color: var(--blue);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .pr-link-row {
@@ -578,12 +580,12 @@
   min-height: 28px;
   padding: 7px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--bg);
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 500;
 }
 
 .upstream-panel {
@@ -593,7 +595,7 @@
   margin-bottom: 4px;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
@@ -603,12 +605,12 @@
   height: 30px;
   padding: 0 9px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   outline: 0;
   background: var(--bg);
   color: var(--text);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .upstream-actions {
@@ -636,7 +638,7 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
@@ -671,7 +673,7 @@
 
 .remote-url em {
   color: var(--quiet);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
   font-style: normal;
 }
@@ -694,14 +696,14 @@
   gap: 9px;
   min-width: 0;
   padding: 10px;
-  border: 1px solid rgba(35, 199, 183, 0.34);
-  border-radius: 8px;
-  background: rgba(35, 199, 183, 0.07);
+  border: 1px solid color-mix(in srgb, var(--teal) 34%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--teal) 7%, transparent);
 }
 
 .remote-check-card.error {
-  border-color: rgba(240, 99, 99, 0.42);
-  background: rgba(240, 99, 99, 0.08);
+  border-color: color-mix(in srgb, var(--danger) 42%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
 .remote-check-head {
@@ -730,28 +732,31 @@
 .remote-check-head strong {
   color: var(--text);
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .remote-check-head span {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .remote-check-status {
   flex: 0 0 auto;
-  padding: 3px 8px;
-  border: 1px solid rgba(35, 199, 183, 0.36);
-  border-radius: 999px;
-  color: var(--teal);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--quiet);
   font-size: 11px;
-  font-weight: 950;
+  font-weight: 500;
 }
 
 .remote-check-card.error .remote-check-status {
-  border-color: rgba(240, 99, 99, 0.42);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--danger) 42%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger);
+  font-weight: 600;
 }
 
 .auth-card {
@@ -759,19 +764,19 @@
   gap: 9px;
   min-width: 0;
   padding: 10px;
-  border: 1px solid rgba(92, 169, 255, 0.28);
-  border-radius: 8px;
-  background: rgba(92, 169, 255, 0.06);
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--field);
 }
 
 .auth-card-warn {
-  border-color: rgba(240, 184, 91, 0.36);
-  background: rgba(240, 184, 91, 0.07);
+  border-color: color-mix(in srgb, var(--amber) 36%, transparent);
+  background: color-mix(in srgb, var(--amber) 7%, transparent);
 }
 
 .auth-card-ok {
-  border-color: rgba(35, 199, 183, 0.3);
-  background: rgba(35, 199, 183, 0.06);
+  border-color: var(--line-soft);
+  background: var(--field);
 }
 
 .auth-card-head {
@@ -820,7 +825,7 @@
 .auth-card-head strong {
   color: var(--text);
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .auth-card-head span,
@@ -829,27 +834,33 @@
 .auth-box em {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .auth-status {
   flex: 0 0 auto;
-  padding: 3px 8px;
-  border: 1px solid rgba(92, 169, 255, 0.34);
-  border-radius: 999px;
-  color: var(--blue);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
   font-size: 11px;
-  font-weight: 950;
+  font-weight: 500;
 }
 
 .auth-card-warn .auth-status {
-  border-color: rgba(240, 184, 91, 0.42);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--amber) 42%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
   color: var(--amber);
+  font-weight: 600;
 }
 
 .auth-card-ok .auth-status {
-  border-color: rgba(35, 199, 183, 0.38);
-  color: var(--teal);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--quiet);
+  font-weight: 500;
 }
 
 .auth-advice {
@@ -890,7 +901,7 @@
   color: var(--quiet);
   font: inherit;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 600;
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
@@ -898,7 +909,7 @@
 
 .auth-inline-action:hover,
 .auth-inline-action:focus-visible {
-  border-color: rgba(92, 169, 255, 0.46);
+  border-color: color-mix(in srgb, var(--blue) 46%, transparent);
   color: var(--blue);
 }
 
@@ -911,11 +922,11 @@
   min-height: 22px;
   padding: 3px 7px;
   border: 1px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--panel-2);
   color: var(--muted);
   font-size: 10px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .auth-pill strong,
@@ -943,19 +954,11 @@
   color: var(--muted);
 }
 
-.auth-pill.auth-ssh {
-  border-color: rgba(35, 199, 183, 0.28);
-  color: var(--teal);
-}
-
-.auth-pill.auth-https {
-  border-color: rgba(92, 169, 255, 0.28);
-  color: var(--blue);
-}
-
+.auth-pill.auth-ssh,
+.auth-pill.auth-https,
 .auth-pill.auth-local {
-  border-color: rgba(107, 213, 140, 0.26);
-  color: var(--green);
+  border-color: var(--line-soft);
+  color: var(--muted);
 }
 
 .auth-grid {
@@ -971,14 +974,14 @@
   min-width: 0;
   padding: 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
 .auth-box strong {
   color: var(--text);
   font-size: 12px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .auth-box-actions {
@@ -995,9 +998,9 @@
 
 .auth-key code {
   color: var(--blue);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 10px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .auth-commands {
@@ -1015,7 +1018,7 @@
   min-width: 0;
   padding: 9px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--panel) 72%, transparent);
 }
 
@@ -1038,17 +1041,17 @@
 .remote-diagnosis-title strong {
   color: var(--text);
   font-size: 12px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .remote-diagnosis-title span {
   flex: 0 0 auto;
   padding: 2px 7px;
   border: 1px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--muted);
   font-size: 10px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .remote-diagnosis-steps {
@@ -1059,7 +1062,7 @@
   padding-left: 18px;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 500;
   line-height: 1.45;
 }
 
@@ -1098,7 +1101,7 @@
 .remote-command-copy span {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
   line-height: 1.35;
 }
@@ -1107,7 +1110,7 @@
   color: var(--quiet);
   font-size: 11px;
   font-style: normal;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .remote-check-card pre {
@@ -1117,10 +1120,10 @@
   overflow: auto;
   padding: 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--bg);
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -1151,7 +1154,7 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--panel-2);
 }
 
@@ -1164,7 +1167,7 @@
 .compare-picker label span {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .compare-picker input {
@@ -1173,7 +1176,7 @@
   height: 30px;
   padding: 0 9px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   outline: 0;
   background: var(--field);
   color: var(--text);
@@ -1181,7 +1184,7 @@
 }
 
 .compare-picker input:focus {
-  border-color: rgba(35, 199, 183, 0.55);
+  border-color: color-mix(in srgb, var(--teal) 55%, transparent);
 }
 
 .compare-picker-actions {
@@ -1209,19 +1212,20 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
 .compare-counts span {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .compare-counts strong {
   color: var(--text);
   font-size: 18px;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -1247,20 +1251,21 @@
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
   color: var(--text);
+  cursor: pointer;
   text-align: left;
 }
 
 .sync-commit-row:hover {
-  border-color: rgba(35, 199, 183, 0.65);
+  border-color: color-mix(in srgb, var(--teal) 65%, transparent);
   background: var(--panel-3);
 }
 
 .sync-commit-row.selected {
-  border-color: rgba(35, 199, 183, 0.9);
-  background: rgba(35, 199, 183, 0.12);
+  border-color: color-mix(in srgb, var(--teal) 90%, transparent);
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
 }
 
 .sync-commit-message,
@@ -1272,7 +1277,7 @@
 }
 
 .sync-commit-message {
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .sync-commit-meta {
@@ -1315,7 +1320,7 @@
   overflow: auto;
   padding: 6px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
   scrollbar-color: var(--scroll) transparent;
   scrollbar-width: thin;
@@ -1329,7 +1334,7 @@
   min-width: 0;
   overflow: auto;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--bg);
   scrollbar-color: var(--scroll) transparent;
   scrollbar-width: thin;

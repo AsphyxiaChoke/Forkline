@@ -54,7 +54,7 @@ function renderCommits(options = {}) {
     const emptySub = terms.length ? t("换一个关键词试试") : t("暂存文件后创建第一次提交");
     els.commitGraph.insertAdjacentHTML(
       "beforeend",
-      `<div class="commit-row" style="grid-template-columns:1fr;min-width:0"><div class="message"><strong>${emptyTitle}</strong><span>${emptySub}</span></div></div>`
+      `<div class="commit-row empty-history-row" style="grid-template-columns:1fr;min-width:0"><div class="message"><strong class="commit-subject">${emptyTitle}</strong><span>${emptySub}</span></div></div>`
     );
     appendHistoryLoadMore(graphHeight);
     renderCommitInspector(inspectorMode, previousSelectedSha);
@@ -72,6 +72,47 @@ function renderCommits(options = {}) {
   renderCommitInspector(inspectorMode, previousSelectedSha);
 }
 
+function renderCommitRefTags(commit, headCommit, pattern) {
+  const rawRefs = String(commit?.refs || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item && item !== "origin/HEAD" && !/^stash(?:@|$)/i.test(item));
+  const tags = [];
+  const seen = new Set();
+  if (headCommit && !rawRefs.some((item) => item === "HEAD" || item.startsWith("HEAD -> "))) {
+    tags.push({ label: "HEAD", cls: "head", color: "var(--teal)" });
+    seen.add("HEAD");
+  }
+  const localBranches = new Set(state.data?.branches || []);
+  const remoteBranches = new Set(state.data?.remotes || []);
+  for (const item of rawRefs) {
+    const isHeadPtr = item === "HEAD" || item.startsWith("HEAD -> ");
+    const isTag = item.startsWith("tag:");
+    const name = item.replace(/^HEAD\s*->\s*/, "").replace(/^tag:\s*/, "").trim();
+    if (!name || seen.has(name)) continue;
+    if (isHeadPtr && !seen.has("HEAD")) {
+      tags.push({ label: "HEAD", cls: "head", color: "var(--teal)" });
+      seen.add("HEAD");
+    }
+    if (name === "HEAD") continue;
+    seen.add(name);
+    const cls = isTag ? "tag" : remoteBranches.has(name) && !localBranches.has(name) ? "remote" : isHeadPtr && name === "HEAD" ? "head" : "local";
+    const color = cls === "tag" ? "var(--amber)" : cls === "remote" ? "var(--muted)" : typeof refColor === "function" ? refColor(name) : "var(--blue)";
+    tags.push({ label: name, cls, color });
+  }
+  if (!tags.length) return "";
+  const maxVisible = 3;
+  const shown = tags.slice(0, maxVisible);
+  const hiddenCount = tags.length - shown.length;
+  const markup = shown
+    .map((item) => `<span class="ref-tag ${item.cls}" style="--ref-color:${item.color}" title="${escapeAttr(item.label)}">${highlightSearchText(item.label, pattern)}</span>`)
+    .join("");
+  const extra = hiddenCount > 0
+    ? `<span class="ref-tag overflow" title="${escapeAttr(tags.slice(maxVisible).map((item) => item.label).join(", "))}">+${hiddenCount}</span>`
+    : "";
+  return `<span class="commit-refs-inline">${markup}${extra}</span>`;
+}
+
 function createCommitRows(start, end) {
   const rows = document.createDocumentFragment();
   state.filtered.slice(start, end).forEach((commit, offset) => {
@@ -84,17 +125,14 @@ function createCommitRows(start, end) {
     row.type = "button";
     row.dataset.sha = commit.sha;
     row.dataset.rowIndex = String(index);
+    const refTagsHtml = renderCommitRefTags(commit, headCommit, commitHighlightPattern);
     row.innerHTML = `
-      <div class="graph-cell">
-      </div>
+      <div class="graph-cell"></div>
       <div class="message">
-        <strong title="${escapeAttr(commit.message)}">${highlightSearchText(commit.message, commitHighlightPattern)}</strong>
-        <span class="commit-ref-line" title="${escapeAttr(commit.refs || t("提交历史"))}">${headCommit ? '<b class="head-badge">HEAD</b>' : ""}<span class="commit-ref-text">${highlightSearchText(commit.refs || t("提交历史"), commitHighlightPattern)}</span></span>
+        ${refTagsHtml}
+        <strong class="commit-subject" title="${escapeAttr(commit.message)}">${highlightSearchText(commit.message, commitHighlightPattern)}</strong>
       </div>
-      <div class="author">
-        <span class="author-badge" style="--avatar:${commit.color}">${initials(commit.author)}</span>
-        <span title="${escapeAttr(commit.author)}">${highlightSearchText(commit.author, commitHighlightPattern)}</span>
-      </div>
+      <div class="author" title="${escapeAttr(commit.author)}">${highlightSearchText(commit.author, commitHighlightPattern)}</div>
       <div class="time">${escapeHtml(commit.time)}</div>
       <div class="sha" title="${escapeAttr(commit.sha)}">${highlightSearchText(commit.short, commitHighlightPattern)}</div>
     `;
@@ -318,13 +356,39 @@ async function selectCommit(sha, event = {}) {
   if (!sha) return;
   const repoPath = repoPathSnapshot();
   if (state.historyPlan?.sha !== sha) state.historyPlan = null;
+  if (state.editingCommitSha && state.editingCommitSha !== sha) state.editingCommitSha = "";
   setInspectorContext("commit", inspectorTabs.commit.includes(state.selectedTab) ? state.selectedTab : "details");
   changeCommitSelection(sha, event);
   if (!updateCommitSelection(sha)) renderCommits({ inspector: "never" });
   const activeSha = state.selectedSha;
+  const needsDetailLoad = Boolean(activeSha && !state.commitDetails?.get?.(activeSha));
+  let detailPending = needsDetailLoad;
+  if (
+    needsDetailLoad
+    && state.selectedCommitShas.size <= 1
+    && ["details", "files"].includes(state.selectedTab)
+    && typeof scheduleWorkspaceLoadingSkeleton === "function"
+  ) {
+    const commit = commitRecordForSha(activeSha);
+    scheduleWorkspaceLoadingSkeleton(
+      "selectCommit",
+      () => detailPending && isCurrentRepoPath(repoPath) && state.selectedSha === activeSha && ["details", "files"].includes(state.selectedTab),
+      () => showWorkspaceLoadingSkeleton({
+        history: false,
+        worktree: false,
+        inspector: true,
+        inspectorMode: state.selectedTab === "files" ? "list" : "details",
+        inspectorTitle: commit?.message || "",
+        inspectorSub: commit ? `${commit.short} · ${commit.author} · ${commit.time}` : "",
+      }),
+      120
+    );
+  }
   const loading = loadCommit(activeSha);
   if (state.selectedCommitShas.size > 1) renderInspector();
   await loading;
+  detailPending = false;
+  if (typeof cancelWorkspaceLoadingSkeleton === "function") cancelWorkspaceLoadingSkeleton("selectCommit");
   if (!isCurrentRepoPath(repoPath) || state.selectedSha !== activeSha) return;
   renderInspector();
 }

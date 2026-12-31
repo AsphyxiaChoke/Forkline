@@ -1,12 +1,14 @@
 // Theme, layout resizing, and small shared utility functions.
 const themeCatalog = [
-  { id: "dark", label: "深色", description: "适合长时间查看提交图谱", swatches: ["#0e1117", "#1b2130", "#22d3c3", "#ff826f"] },
-  { id: "light", label: "浅色", description: "适合明亮环境", swatches: ["#f4f7fb", "#ffffff", "#0d8f86", "#3f7db7"] },
-  { id: "graphite", label: "石墨", description: "中性灰黑，强调色更克制", swatches: ["#111315", "#20242a", "#4fd1c5", "#f2c96d"] },
-  { id: "forest", label: "森林", description: "深绿背景，适合长时间查看", swatches: ["#0d1513", "#192a24", "#63d6a4", "#ff8b7a"] },
-  { id: "rose", label: "樱色", description: "浅粉灰背景，层次更柔和", swatches: ["#f8f3f6", "#ffffff", "#b3426d", "#3f7db7"] },
-  { id: "contrast", label: "高对比", description: "黑白对比更强，状态更醒目", swatches: ["#050607", "#11151a", "#35e6d0", "#ffd45c"] },
+  { id: "dark", label: "深色", description: "中性炭灰底色，适合长时间阅读图谱", swatches: ["#141619", "#1a1d22", "#4c8df6", "#3fb950"] },
+  { id: "light", label: "浅色", description: "原生浅灰界面，明亮环境清晰通透", swatches: ["#f5f6f8", "#ffffff", "#2563eb", "#1a7f37"] },
+  { id: "graphite", label: "石墨", description: "柔和深暖灰，层次克制", swatches: ["#18191b", "#27292d", "#7aa2f7", "#d4a759"] },
+  { id: "forest", label: "森林", description: "低饱和深松灰，护眼沉稳", swatches: ["#121715", "#1f2824", "#56b687", "#6aa5d9"] },
+  { id: "rose", label: "樱色", description: "暖纸浅灰底色，柔和低干扰", swatches: ["#f7f5f6", "#ffffff", "#9e3c62", "#2f6db0"] },
+  { id: "contrast", label: "高对比", description: "纯黑强对比，状态辨识度更高", swatches: ["#000000", "#12161c", "#58a6ff", "#e3b341"] },
 ];
+const darkLanePalette = ["#4c8df6", "#3fb950", "#d29922", "#a371f7", "#e06c65", "#39c5cf", "#db61a2"];
+const lightLanePalette = ["#2563eb", "#1a7f37", "#b45309", "#7c3aed", "#dc2626", "#0891b2", "#be185d"];
 const historyColumnStorageKey = "forkline-history-columns";
 const historyColumnVariables = {
   graph: "--history-graph-col-w",
@@ -18,7 +20,9 @@ const historyColumnVariables = {
 let historyColumnPreferences = {};
 
 function laneColor(index) {
-  return ["#23c7b7", "#ff7a67", "#f0b85b", "#5ca9ff", "#9c7cff", "#6bd58c", "#f071b8"][index % 7];
+  const isLight = typeof state !== "undefined" && (state.theme === "light" || state.theme === "rose");
+  const palette = isLight ? lightLanePalette : darkLanePalette;
+  return palette[Math.abs(Number(index) || 0) % palette.length];
 }
 
 function initTheme() {
@@ -39,9 +43,18 @@ function applyTheme(theme, persist = true) {
   const currentIndex = themeCatalog.indexOf(current);
   const next = themeCatalog[(currentIndex + 1) % themeCatalog.length];
   state.theme = selected;
-  document.documentElement.dataset.theme = selected;
+  const rootEl = document.documentElement;
+  if (rootEl.classList && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+    rootEl.classList.add("theme-switching");
+    rootEl.dataset.theme = selected;
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => rootEl.classList.remove("theme-switching")));
+  } else {
+    rootEl.dataset.theme = selected;
+  }
   if (persist) (window.ForklinePreferenceStorage?.storage || localStorage).setItem("forkline-theme", selected);
-  els.themeToggle.textContent = t(current.label);
+  const themeLabel = els.themeToggle?.querySelector?.(".theme-toggle-label");
+  if (themeLabel) themeLabel.textContent = t(current.label);
+  else els.themeToggle.textContent = t(current.label);
   els.themeToggle.title = t("当前配色：{current}；点击切换到：{next}", { current: t(current.label), next: t(next.label) });
   syncDesktopTitleBarTheme();
 }
@@ -59,7 +72,22 @@ function syncDesktopTitleBarTheme() {
 function toggleTheme() {
   const currentIndex = themeCatalog.findIndex((item) => item.id === state.theme);
   applyTheme(themeCatalog[(currentIndex + 1 + themeCatalog.length) % themeCatalog.length].id);
+  if (typeof state !== "undefined" && state.data) {
+    if (typeof renderBranches === "function") renderBranches();
+    if (typeof renderCommits === "function") renderCommits({ inspector: "never" });
+  }
   if (state.selectedTab === "settings") renderInspector();
+}
+
+function refreshThemeLocale() {
+  const current = themeCatalog.find((item) => item.id === state.theme) || themeCatalog[0];
+  const currentIndex = themeCatalog.indexOf(current);
+  const next = themeCatalog[(currentIndex + 1) % themeCatalog.length];
+  const themeLabel = els.themeToggle?.querySelector?.(".theme-toggle-label");
+  if (themeLabel) themeLabel.textContent = t(current.label);
+  if (els.themeToggle) {
+    els.themeToggle.title = t("当前配色：{current}；点击切换到：{next}", { current: t(current.label), next: t(next.label) });
+  }
 }
 
 function decorateCommandHints(root = document) {
@@ -342,7 +370,7 @@ function historyColumnLimit(name) {
 function historyGraphMinimumWidth() {
   const history = document.querySelector(".history");
   const value = Number.parseFloat(getComputedStyle(history || document.documentElement).getPropertyValue("--graph-w"));
-  return Math.max(120, value || 176);
+  return Math.max(96, value || 132);
 }
 
 function historyMessageMinimumWidth() {

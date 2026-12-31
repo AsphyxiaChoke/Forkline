@@ -233,7 +233,10 @@ function renderInspectorPanelLoading(panel) {
   els.detailSub.textContent = t(definition.subtitle);
   els.detailNode.style.borderColor = definition.color;
   setActiveDiff(null);
-  els.detailBody.innerHTML = `<div class="empty-panel compact"><span>${t("正在载入{panel}...", { panel: t(definition.title) })}</span></div>`;
+  const loadingText = t("正在载入{panel}...", { panel: t(definition.title) });
+  els.detailBody.innerHTML = typeof renderInspectorSkeletonMarkup === "function"
+    ? `${renderInspectorSkeletonMarkup("list")}<span class="sr-only">${loadingText}</span>`
+    : `<div class="empty-panel compact"><span>${loadingText}</span></div>`;
 }
 
 function renderInspectorPanelLoadError(panel, error) {

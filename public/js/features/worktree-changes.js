@@ -14,9 +14,14 @@ function renderStage(options = {}) {
     const message = progressiveError
       ? t("工作区详情加载失败，请重新打开仓库")
       : t("正在载入工作区和仓库详情");
-    const loadingRow = `<div class="file-row empty-row"><span></span><span class="file-name">${message}</span><span></span></div>`;
-    els.changeList.innerHTML = loadingRow;
-    els.stagedChangeList.innerHTML = loadingRow;
+    if (state.data.progressive && !progressiveError && typeof renderWorktreeSkeletonMarkup === "function") {
+      els.changeList.innerHTML = renderWorktreeSkeletonMarkup("unstaged", t("未暂存"), message);
+      els.stagedChangeList.innerHTML = renderWorktreeSkeletonMarkup("staged", t("已暂存"), "");
+    } else {
+      const loadingRow = `<div class="file-row empty-row"><span></span><span class="file-name">${message}</span><span></span></div>`;
+      els.changeList.innerHTML = loadingRow;
+      els.stagedChangeList.innerHTML = loadingRow;
+    }
     els.changeList.title = progressiveError;
     els.stagedChangeList.title = progressiveError;
     state.worktreeSignature = "";
@@ -40,8 +45,8 @@ function renderStage(options = {}) {
   if (!files.length) {
     state.selectedFile = "";
     state.selectedChanges.clear();
-    els.changeList.innerHTML = `${operationBanner}<div class="file-row"><span></span><span class="file-name">${t("工作区没有未暂存的更改")}</span><span></span></div>`;
-    els.stagedChangeList.innerHTML = `<div class="file-row"><span></span><span class="file-name">${t("没有已暂存的更改")}</span><span></span></div>`;
+    els.changeList.innerHTML = `${operationBanner}${renderChangeEmptyState(t("工作区没有未暂存的更改"))}`;
+    els.stagedChangeList.innerHTML = renderChangeEmptyState(t("没有已暂存的更改"));
     if (refreshDiff && state.activeDiff?.source !== "history") renderWorkDiffEmpty("没有未提交的更改");
   } else {
     const groups = changeGroups(visibleFiles);
@@ -50,8 +55,8 @@ function renderStage(options = {}) {
     if (!visibleChangeFiles.length) {
       state.selectedFile = "";
       state.selectedChanges.clear();
-      els.changeList.innerHTML = `${operationBanner}<div class="file-row empty-row"><span></span><span class="file-name">${terms.length ? t("没有匹配的更改") : t("没有未提交的更改")}</span><span></span></div>`;
-      els.stagedChangeList.innerHTML = `<div class="file-row empty-row"><span></span><span class="file-name">${terms.length ? t("没有匹配的更改") : t("没有已暂存的更改")}</span><span></span></div>`;
+      els.changeList.innerHTML = `${operationBanner}${renderChangeEmptyState(terms.length ? t("没有匹配的更改") : t("没有未提交的更改"))}`;
+      els.stagedChangeList.innerHTML = renderChangeEmptyState(terms.length ? t("没有匹配的更改") : t("没有已暂存的更改"));
       if (refreshDiff && state.activeDiff?.source !== "history") renderWorkDiffEmpty(terms.length ? "没有匹配的更改" : "没有未提交的更改");
     } else {
       const previousFile = state.selectedFile;
@@ -304,6 +309,10 @@ function changeGroups(files) {
   };
 }
 
+function renderChangeEmptyState(text) {
+  return `<div class="change-empty-state empty-row"><svg class="ui-icon ui-icon-empty" aria-hidden="true" focusable="false"><use href="#ic-staged-empty"></use></svg><span class="change-empty-text">${escapeHtml(text)}</span></div>`;
+}
+
 function renderChangeSection(scope, title, files, actions) {
   const emptyText = scope === "unstaged" ? t("工作区没有未暂存的更改") : t("没有已暂存的更改");
   const localizedTitle = t(title);
@@ -317,7 +326,7 @@ function renderChangeSection(scope, title, files, actions) {
           <span>${localizedTitle}</span>
           <em>${files.length}</em>
         </div>
-        <div class="change-section-actions">
+        <div class="change-section-actions${selectedCount ? " has-selection" : ""}">
           ${selectedCount ? `<span class="selected-count">${t("{count} 已选", { count: selectedCount })}</span>` : ""}
           ${actions
             .map(
@@ -333,7 +342,7 @@ function renderChangeSection(scope, title, files, actions) {
       ${
         files.length
           ? `${fileTreeHtml(renderedFiles, { selectionScope: scope, totalFiles: files })}${renderWorktreeFileTreeMore(scope, renderedFiles.length, files.length)}`
-          : `<div class="file-row empty-row"><span></span><span class="file-name">${emptyText}</span><span></span></div>`
+          : renderChangeEmptyState(emptyText)
       }
     </section>
   `;

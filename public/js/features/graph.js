@@ -25,8 +25,6 @@ function renderOverviewGraphSvg(commits, height, width, options = {}) {
     const isMerge = parents.length > 1;
     if (index >= window.start && index < window.end) {
       nodes += graphNode(x1, y1, color, { primary: isPrimaryNode, merge: isMerge });
-      const label = tipLabel(commit.refs);
-      if (label) labels += graphLabel(x1, y1, label, color, width);
     }
     if (!parents.length && index < commits.length - 1) {
       const next = commits[index + 1];
@@ -84,7 +82,6 @@ function renderBranchGraphSvg(commits, height, selectedRef, width, options = {})
         paths += branchMergeHint(x, y, mergeX, color);
       }
       nodes += graphNode(x, y, color, { focused: true, merge: isMerge });
-      if (index === 0) labels += graphLabel(x, y, selectedRef, color, width);
     }
   }
   return `
@@ -235,61 +232,32 @@ function overviewCurve(x1, y1, x2, y2, color, options = {}) {
   const d = `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
   const secondary = Boolean(options.secondary);
   const primary = Boolean(options.primary);
-  return `<path d="${d}" stroke="${color}" stroke-width="${secondary ? 4.2 : primary ? 5 : 3.2}" opacity="${secondary ? 0.8 : primary ? 0.92 : 0.7}" ${secondary ? 'stroke-dasharray="8 5"' : ""} />`;
+  return `<path d="${d}" stroke="${color}" stroke-width="${secondary ? 1.8 : primary ? 2.2 : 1.9}" opacity="${secondary ? 0.8 : 0.94}" />`;
 }
 
 function branchMainLine(x, y1, y2, color) {
-  return `
-    <path d="M ${x} ${y1} L ${x} ${y2}" stroke="${color}" stroke-width="14" opacity="0.14" />
-    <path d="M ${x} ${y1} L ${x} ${y2}" stroke="${color}" stroke-width="5" opacity="0.95" />
-  `;
+  return `<path d="M ${x} ${y1} L ${x} ${y2}" stroke="${color}" stroke-width="2.2" opacity="0.94" />`;
 }
 
 function branchMergeHint(x, y, mergeX, color) {
   const controlX = (x + mergeX) / 2;
-  return `
-    <path d="M ${mergeX} ${y - 16} C ${controlX} ${y - 16}, ${controlX} ${y}, ${x} ${y}" stroke="${color}" stroke-width="9" opacity="0.12" />
-    <path d="M ${mergeX} ${y - 16} C ${controlX} ${y - 16}, ${controlX} ${y}, ${x} ${y}" stroke="${color}" stroke-width="4" opacity="0.72" stroke-dasharray="7 5" />
-  `;
+  return `<path d="M ${mergeX} ${y - 12} C ${controlX} ${y - 12}, ${controlX} ${y}, ${x} ${y}" stroke="${color}" stroke-width="1.8" opacity="0.78" />`;
 }
 
-function overviewLaneGuides(commits, top, bottom) {
-  const lanes = [...new Set(commits.map((commit) => Number(commit.lane) || 0))].sort((a, b) => a - b);
-  const colorByLane = new Map();
-  commits.forEach((commit) => {
-    const lane = Number(commit.lane) || 0;
-    if (!colorByLane.has(lane) && commit.color) colorByLane.set(lane, commit.color);
-  });
-  return lanes
-    .map((lane) => {
-      const x = laneX[lane] || laneX[0];
-      const color = colorByLane.get(lane) || laneColor(lane);
-      const y1 = top + 8;
-      const y2 = Math.max(y1, bottom - 8);
-      if (lane === 0) {
-        return `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${color}" stroke-width="18" opacity="0.13" />`;
-      }
-      return `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${color}" stroke-width="1.6" opacity="${lane < 4 ? 0.3 : 0.18}" stroke-dasharray="2 8" />`;
-    })
-    .join("");
+function overviewLaneGuides() {
+  return "";
 }
 
-function branchLaneGuide(x, top, bottom, color) {
-  const y1 = top + 8;
-  return `<line x1="${x}" y1="${y1}" x2="${x}" y2="${Math.max(y1, bottom - 8)}" stroke="${color}" stroke-width="22" opacity="0.13" />`;
+function branchLaneGuide() {
+  return "";
 }
 
 function graphNode(x, y, color, options = {}) {
-  const selected = Boolean(options.focused);
-  const primary = Boolean(options.primary);
   const merge = Boolean(options.merge);
-  const radius = merge ? 8.2 : selected ? 7.4 : primary ? 6.9 : 6.4;
-  return `
-    <circle cx="${x}" cy="${y}" r="${merge ? 17 : selected ? 15 : primary ? 13 : 12}" fill="${color}" opacity="${merge ? 0.22 : selected ? 0.18 : primary ? 0.14 : 0.1}" />
-    <circle cx="${x}" cy="${y}" r="${merge ? 12 : selected || primary ? 10 : 9}" fill="var(--graph-node-fill)" stroke="var(--graph-node-ring)" stroke-width="3.2" />
-    <circle cx="${x}" cy="${y}" r="${radius}" fill="var(--graph-node-fill)" stroke="${color}" stroke-width="${merge ? 4.1 : selected ? 3.6 : primary ? 3.5 : 3.1}" />
-    ${merge ? `<circle cx="${x}" cy="${y}" r="3.1" fill="${color}" opacity="0.98" />` : `<circle cx="${x}" cy="${y}" r="2.3" fill="${color}" opacity="0.96" />`}
-  `;
+  if (merge) {
+    return `<circle cx="${x}" cy="${y}" r="4.6" fill="var(--graph-node-fill)" stroke="${color}" stroke-width="2" />`;
+  }
+  return `<circle cx="${x}" cy="${y}" r="4" fill="${color}" stroke="var(--graph-node-ring)" stroke-width="1.5" />`;
 }
 
 function graphLabel(x, y, label, color, renderWidth) {

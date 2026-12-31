@@ -1,0 +1,17 @@
+[package]
+name = "forkline-repo-reader"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+forkline-backend = { path = "../backend" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+getrandom = "0.3"
+url = "2"
+windows-sys = { version = "0.61", features = ["Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_Globalization", "Win32_System_SystemInformation", "Win32_System_Time"] }
+
+[build-dependencies]
+serde_json = "1"

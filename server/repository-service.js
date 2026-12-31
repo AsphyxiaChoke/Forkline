@@ -34,6 +34,9 @@ function createRepositoryService(options) {
     registerOwnedProcess,
     worktreeFileSnapshotCache,
   } = options;
+  const reader = process.env.FORKLINE_RUNTIME_SHELL === "tauri-preview"
+    ? require("../forkline-repo-reader.node")
+    : null;
   let currentRepo = getCurrentRepo();
 
   function setCurrentRepo(repoPath) {
@@ -46,7 +49,7 @@ function createRepositoryService(options) {
     stateService.setCurrentRepo(currentRepo);
   }
 
-  const browseService = createRepositoryBrowseService({ getCurrentRepo: () => currentRepo });
+  const browseService = createRepositoryBrowseService({ getCurrentRepo: () => currentRepo, nativeBackend: reader });
   const { isPathInside, readDirectory, sameFsPath } = browseService;
 
   const submoduleService = createRepositorySubmoduleService({
@@ -88,6 +91,7 @@ function createRepositoryService(options) {
   });
   const { openSystemCredentialManager, readCachedAuthDiagnostics, readPullRequestLink } = authService;
   const worktreeService = createRepositoryWorktreeService({
+    reader,
     git,
     getCurrentRepo: () => currentRepo,
     browseService,
@@ -138,6 +142,7 @@ function createRepositoryService(options) {
   } = worktreeService;
 
   const stateService = createRepositoryStateService({
+    reader,
     git,
     getCurrentRepo: () => currentRepo,
     submoduleService,
@@ -570,6 +575,7 @@ function createRepositoryService(options) {
   function readBranchFromHeadFile(repoPath) {
     const gitDir = resolveGitDirSync(repoPath);
     if (!gitDir) return "";
+    if (reader) return reader.readHead(gitDir);
     try {
       const head = fs.readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
       const branch = head.match(/^ref:\s+refs\/heads\/(.+)$/)?.[1];
@@ -896,6 +902,7 @@ function createRepositoryService(options) {
   }
 
   return {
+    nativeBackend: reader,
     setCurrentRepo,
     extractRemoteHost,
     normalizeSha,

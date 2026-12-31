@@ -1938,8 +1938,8 @@ test("real Chromium keeps historical file comparison responsive", {
   assert.equal(loadMoreMetrics.beforeLoaded, 360);
   assert.equal(loadMoreMetrics.afterLoaded, 480);
   assert.ok(Math.abs(loadMoreMetrics.afterScrollTop - loadMoreMetrics.beforeScrollTop) < 1);
-  assert.equal(loadMoreMetrics.beforeFooterTop, 360 * 62);
-  assert.equal(loadMoreMetrics.afterFooterTop, 480 * 62);
+  assert.equal(loadMoreMetrics.beforeFooterTop, 360 * 32);
+  assert.equal(loadMoreMetrics.afterFooterTop, 480 * 32);
   assert.ok(loadMoreMetrics.renderedRows <= 160);
   t.diagnostic(
     `large history viewport: middle ${viewportMetrics.middleFirst}-${viewportMetrics.middleLast}, 80 scroll updates ${viewportMetrics.cycleMs.toFixed(1)} ms, max delay ${viewportMetrics.maxDelay.toFixed(1)} ms, max rows ${viewportMetrics.maxRows}; load-more ${loadMoreMetrics.beforeLoaded} -> ${loadMoreMetrics.afterLoaded} with scroll ${loadMoreMetrics.beforeScrollTop.toFixed(1)} -> ${loadMoreMetrics.afterScrollTop.toFixed(1)}`

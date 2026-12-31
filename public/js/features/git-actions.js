@@ -7,8 +7,19 @@ async function selectRef(ref) {
   const cancelledHistoryLoad = state.historyLoading;
   state.historyRequestId += 1;
   state.historyLoading = false;
+  let refPending = true;
+  if (typeof scheduleWorkspaceLoadingSkeleton === "function") {
+    scheduleWorkspaceLoadingSkeleton(
+      "selectRef",
+      () => refPending && requestId === state.refRequestId && isCurrentRepoPath(repoPath),
+      () => showWorkspaceLoadingSkeleton({ history: true, worktree: false, inspector: false }),
+      120
+    );
+  }
   try {
     const data = await api(`/api/ref-state?ref=${encodeURIComponent(ref)}`);
+    refPending = false;
+    if (typeof cancelWorkspaceLoadingSkeleton === "function") cancelWorkspaceLoadingSkeleton("selectRef");
     if (requestId !== state.refRequestId || !isCurrentRepoPath(repoPath)) return;
     setInspectorContext(ref ? "branch" : "commit", ref ? "branches" : "details");
     state.selectedRef = ref;
@@ -24,8 +35,10 @@ async function selectRef(ref) {
     }
     toast(ref ? t("已查看 {ref}", { ref }) : t("已显示全部分支"));
   } catch (error) {
+    refPending = false;
+    if (typeof cancelWorkspaceLoadingSkeleton === "function") cancelWorkspaceLoadingSkeleton("selectRef");
     if (requestId !== state.refRequestId || !isCurrentRepoPath(repoPath)) return;
-    if (cancelledHistoryLoad) renderCommits({ inspector: "never" });
+    renderCommits({ inspector: "never" });
     toast(error.message);
   }
 }
@@ -179,27 +192,45 @@ async function rebaseOntoRef(ref) {
 }
 
 function chooseCheckoutMode(branch, count) {
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.checkoutModal)) {
+    return Promise.resolve("");
+  }
   els.checkoutModalText.textContent = t("切换到 {branch} 前，当前工作区有 {count} 个未提交改动。", { branch, count });
   els.checkoutModal.classList.add("show");
   els.checkoutModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   return new Promise((resolve) => {
+    let settled = false;
     const cleanup = (mode) => {
+      if (settled) return;
+      settled = true;
+      if (state.activeCheckoutCancel === cancel) state.activeCheckoutCancel = null;
       els.checkoutModal.classList.remove("show");
       els.checkoutModal.setAttribute("aria-hidden", "true");
-      document.body.classList.remove("modal-open");
+      if (typeof syncModalBodyState === "function") syncModalBodyState();
+      else document.body.classList.remove("modal-open");
       els.checkoutModal.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKeydown);
       resolve(mode);
     };
+    const cancel = () => cleanup("");
+    state.activeCheckoutCancel = cancel;
     const onClick = (event) => {
+      if (event.target === els.checkoutModal) {
+        cleanup("");
+        return;
+      }
       const button = event.target.closest("[data-checkout-mode]");
       if (!button) return;
       const mode = button.dataset.checkoutMode;
       cleanup(mode === "cancel" ? "" : mode);
     };
     const onKeydown = (event) => {
-      if (event.key === "Escape") cleanup("");
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cleanup("");
+      }
     };
     els.checkoutModal.addEventListener("click", onClick);
     document.addEventListener("keydown", onKeydown);
@@ -1021,6 +1052,7 @@ async function rewordSelectedCommit(form) {
     const data = await loadStateForRepoPath(repoPath);
     if (!data) return;
     state.commitDetails.clear();
+    state.editingCommitSha = "";
     state.historyPlan = null;
     state.historyQueue = { items: [], loading: false, preview: null, error: "" };
     state.data = data;

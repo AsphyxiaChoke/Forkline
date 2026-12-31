@@ -347,7 +347,6 @@ function syncAuthHtml(authState, remotes = []) {
           <div><strong>认证助手</strong><span>正在检测 SSH key、ssh-agent 和 HTTPS 凭据管理器</span></div>
           <span class="auth-status">检测中</span>
         </div>
-        <p class="auth-advice">认证环境只在打开同步页时检测，不再拖慢仓库历史和工作区刷新。</p>
       </section>
     `;
   }

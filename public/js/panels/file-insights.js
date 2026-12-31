@@ -61,7 +61,7 @@ function renderFileHistoryCommit(commit) {
   const change = fileHistoryChangeLabel(commit.change || commit.files?.[0]?.state || "M");
   const renameText = commit.previousFile ? `<span class="file-history-rename">${escapeHtml(commit.previousFile)} -> ${escapeHtml(commit.files?.[0]?.file || "")}</span>` : "";
   return tt`
-    <article class="file-history-row">
+    <article class="file-history-row" data-file-history-sha="${escapeAttr(commit.sha || "")}">
       <span class="state-pill ${change.className}">${escapeHtml(change.label)}</span>
       <div class="file-history-main">
         <strong>${escapeHtml(commit.message || t("(无提交信息)"))}</strong>

@@ -9,6 +9,7 @@ const path = require("path");
 
 
 function createGitBranchService(options) {
+  const { writer } = options;
 
   const {
 
@@ -52,7 +53,7 @@ function createGitBranchService(options) {
 
     readDirtySubmoduleWorktrees,
 
-    validateStashFiles,
+    stashPushArgs,
 
   } = worktreeService;
 
@@ -96,7 +97,6 @@ function createGitBranchService(options) {
 
     parseSimpleLines,
 
-    parseStatus,
 
     parseSubmodules,
 
@@ -157,6 +157,9 @@ function createGitBranchService(options) {
     const branchOutput = await git(currentRepo, ["branch", "--format=%(refname:short)"]);
     const branches = branchOutput.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
     if (!branches.includes(branch)) throw new Error("只能切换到本地分支");
+    const switchArgs = writer
+      ? writer.switchArgs(branch, mode)
+      : (mode === "force" ? ["switch", "--force", branch] : ["switch", branch]);
     const worktrees = parseWorktreeBranches(await git(currentRepo, ["worktree", "list", "--porcelain"]).catch(() => ""), currentRepo);
     if (worktrees[branch]) {
       const info = worktrees[branch];
@@ -172,22 +175,21 @@ function createGitBranchService(options) {
           throw new Error(`当前分支 ${sourceBranch || "HEAD"} 还没有任何提交，不能储藏并签出。请先创建首个提交，或改用“强制签出”丢弃这些改动。`);
         }
         await ensureStashSelectionHasNoSubmoduleChanges([]);
-        validateStashFiles(parseStatus(dirty), []);
         const stamp = new Date().toISOString().replace("T", " ").slice(0, 19);
         const message = `Forkline: checkout ${branch} ${stamp}`;
-        await git(currentRepo, ["stash", "push", "-u", "-m", message], { timeout: 120000 });
+        await git(currentRepo, stashPushArgs(dirty, message, []), { timeout: 120000 });
         const sha = (await git(currentRepo, ["rev-parse", "--verify", "stash@{0}^{commit}"], { timeout: 60000 }).catch(() => "")).trim();
         stash = { branch: sourceBranch, target: branch, ref: "stash@{0}", message, sha };
       }
-      await git(currentRepo, ["switch", branch], { timeout: 60000 });
+      await git(currentRepo, switchArgs, { timeout: 60000 });
       return { ok: true, output: "已储藏本地更改并切换分支", stash };
     }
     if (mode === "force") {
       await discardAllWorktreeChanges();
-      await git(currentRepo, ["switch", "--force", branch], { timeout: 60000 });
+      await git(currentRepo, switchArgs, { timeout: 60000 });
       return { ok: true, output: "已丢弃本地更改并强制切换分支" };
     }
-    await git(currentRepo, ["switch", branch], { timeout: 60000 });
+    await git(currentRepo, switchArgs, { timeout: 60000 });
     return { ok: true, output: "已切换分支并保留本地更改" };
   }
 
@@ -217,7 +219,9 @@ function createGitBranchService(options) {
       throw new Error(`分支 ${localBranch} 已在其他工作树签出：${info.worktreePath}${suffix}`);
     }
 
-    const switchArgs = localExists ? ["switch", localBranch] : ["switch", "--track", "-c", localBranch, remoteRef];
+    const switchArgs = writer
+      ? writer.switchArgs(localBranch, mode, localExists ? "" : remoteRef)
+      : (localExists ? ["switch", localBranch] : ["switch", "--track", "-c", localBranch, remoteRef]);
     if (mode === "stash") {
       await ensureNoDirtySubmodulesForDiscard("储藏并签出");
       const dirty = await git(currentRepo, ["status", "--short", "-z", "--untracked-files=all"], { stdoutOnly: true });
@@ -227,10 +231,9 @@ function createGitBranchService(options) {
           throw new Error(`当前分支 ${sourceBranch || "HEAD"} 还没有任何提交，不能储藏并签出。请先创建首个提交，或改用“强制签出”丢弃这些改动。`);
         }
         await ensureStashSelectionHasNoSubmoduleChanges([]);
-        validateStashFiles(parseStatus(dirty), []);
         const stamp = new Date().toISOString().replace("T", " ").slice(0, 19);
         const message = `Forkline: checkout ${localBranch} ${stamp}`;
-        await git(currentRepo, ["stash", "push", "-u", "-m", message], { timeout: 120000 });
+        await git(currentRepo, stashPushArgs(dirty, message, []), { timeout: 120000 });
         const sha = (await git(currentRepo, ["rev-parse", "--verify", "stash@{0}^{commit}"], { timeout: 60000 }).catch(() => "")).trim();
         stash = { branch: sourceBranch, target: localBranch, ref: "stash@{0}", message, sha };
       }
@@ -268,8 +271,10 @@ function createGitBranchService(options) {
       throw new Error("当前分支还没有任何提交，不能创建不切换的新分支。请勾选“创建后切换”，或从已有提交/分支创建。");
     }
     if (start) await ensureLiveRemoteBranchRef(start);
-    const args = checkout ? ["switch", "-c", branch] : ["branch", branch];
-    if (start) args.push(start);
+    const args = writer
+      ? writer.createBranchArgs(branch, start, checkout)
+      : (checkout ? ["switch", "-c", branch] : ["branch", branch]);
+    if (!writer && start) args.push(start);
     await git(currentRepo, args, { timeout: 60000 });
     return {
       ok: true,
@@ -282,17 +287,19 @@ function createGitBranchService(options) {
   async function deleteBranch(body) {
     const branch = normalizeBranchName(body.branch);
     const currentBranch = (await git(currentRepo, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
-    ensureBranchDeletionAllowed(branch, currentBranch);
+    const args = deleteBranchArgs(branch, currentBranch);
     await ensureCurrentLocalBranch(branch, normalizeExpectedBranchSha(body.sha));
-    await git(currentRepo, ["branch", "-d", branch], { timeout: 60000 });
+    await git(currentRepo, args, { timeout: 60000 });
     return { ok: true, output: `已删除本地分支 ${branch}` };
   }
 
-  function ensureBranchDeletionAllowed(branch, currentBranch = "") {
+  function deleteBranchArgs(branch, currentBranch) {
+    if (writer) return writer.deleteBranchArgs(branch, currentBranch, isProtectedBranchName(branch));
     if (branch === currentBranch) throw new Error("不能删除当前所在分支，请先切换到其他分支");
     if (isProtectedBranchName(branch)) {
       throw new Error(`分支 ${branch} 是主干/长期分支，Forkline 默认保护，不允许从这里删除。`);
     }
+    return ["branch", "-d", branch];
   }
 
   function isProtectedBranchName(branch) {
@@ -337,9 +344,9 @@ function createGitBranchService(options) {
     for (const entry of branches) {
       const { branch } = entry;
       try {
-        ensureBranchDeletionAllowed(branch, currentBranch);
+        const args = deleteBranchArgs(branch, currentBranch);
         await ensureCurrentLocalBranch(branch, normalizeExpectedBranchSha(entry.sha));
-        await git(currentRepo, ["branch", "-d", branch], { timeout: 60000 });
+        await git(currentRepo, args, { timeout: 60000 });
         deleted.push(branch);
       } catch (error) {
         failed.push({ branch, error: friendlyErrorMessage(error, { body: { action: "deleteBranch", branch } }) });
@@ -364,17 +371,27 @@ function createGitBranchService(options) {
     }
     const before = await readCurrentSyncState();
     const upstream = (await git(currentRepo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).catch(() => "")).trim();
-    let output = "";
+    let args;
     if (upstream) {
-      ensurePushIsSafe(before);
+      if (writer) {
+        args = writer.pushArgs(before, branch, upstream, []);
+      } else {
+        const parsed = splitRemoteBranchRef(upstream, await readRemoteNames());
+        ensurePushIsSafe(before);
+        args = ["push", "--progress", parsed.remote, `${branch}:${parsed.branch}`];
+      }
       await ensureProtectedUpstreamPushAllowed(branch, upstream);
-      output = await git(currentRepo, ["push", "--progress"], { timeout: 120000, operation });
     } else {
       const remoteNames = await readRemoteNames();
-      const remote = remoteNames.includes("origin") ? "origin" : remoteNames[0];
-      if (!remote) throw new Error("当前仓库没有远端。请先添加远端仓库后再推送。");
-      output = await git(currentRepo, ["push", "--progress", "-u", remote, branch], { timeout: 120000, operation });
+      if (writer) {
+        args = writer.pushArgs(before, branch, upstream, remoteNames);
+      } else {
+        const remote = remoteNames.includes("origin") ? "origin" : remoteNames[0];
+        if (!remote) throw new Error("当前仓库没有远端。请先添加远端仓库后再推送。");
+        args = ["push", "--progress", "-u", remote, branch];
+      }
     }
+    const output = await git(currentRepo, args, { timeout: 120000, operation });
     const after = await readCurrentSyncState();
     return syncCommandResult("push", output, before, after);
   }
@@ -419,14 +436,18 @@ function createGitBranchService(options) {
       throw new Error(`远端分支 ${before.upstream} 是主干/长期分支，Forkline 默认保护，不允许从这里安全强推。`);
     }
     const leaseSha = normalizeExpectedUpstreamSha(body.expectedUpstreamSha);
-    const output = await git(currentRepo, ["push", "--progress", `--force-with-lease=refs/heads/${parsed.branch}:${leaseSha}`, parsed.remote, `HEAD:${parsed.branch}`], { timeout: 120000, operation });
+    const args = writer
+      ? writer.leaseArgs("forcePushLease", parsed.remote, parsed.branch, leaseSha)
+      : ["push", "--progress", `--force-with-lease=refs/heads/${parsed.branch}:${leaseSha}`, parsed.remote, `HEAD:${parsed.branch}`];
+    const output = await git(currentRepo, args, { timeout: 120000, operation });
     const after = await readCurrentSyncState();
     return syncCommandResult("forcePush", output, before, after);
   }
 
   async function fetchRemotes(operation) {
     const before = await readCurrentSyncState();
-    const output = await git(currentRepo, ["fetch", "--progress", "--all", "--prune"], { timeout: 120000, operation });
+    const args = writer ? writer.fetchArgs() : ["fetch", "--progress", "--all", "--prune"];
+    const output = await git(currentRepo, args, { timeout: 120000, operation });
     const after = await readCurrentSyncState();
     return syncCommandResult("fetch", output, before, after);
   }
@@ -434,7 +455,8 @@ function createGitBranchService(options) {
   async function fetchRemote(body, operation) {
     const remote = await ensureRemoteName(body.name);
     const before = await readCurrentSyncState();
-    const output = await git(currentRepo, ["fetch", "--progress", remote, "--prune"], { timeout: 120000, operation });
+    const args = writer ? writer.fetchArgs(remote) : ["fetch", "--progress", remote, "--prune"];
+    const output = await git(currentRepo, args, { timeout: 120000, operation });
     const after = await readCurrentSyncState();
     return syncCommandResult("fetch", output || `已抓取远端 ${remote}`, before, after);
   }
@@ -622,8 +644,8 @@ function createGitBranchService(options) {
       throw new Error(`当前分支的 upstream ${before.upstream} 已不存在，不能拉取。请先抓取远端并重新设置 upstream。`);
     }
     const dirtySubmodules = await readDirtySubmoduleWorktrees();
-    const args = ["pull", "--progress", "--ff-only"];
-    if (dirtySubmodules.length) args.push("--no-recurse-submodules");
+    const args = writer ? writer.pullArgs(false, dirtySubmodules.length > 0) : ["pull", "--progress", "--ff-only"];
+    if (!writer && dirtySubmodules.length) args.push("--no-recurse-submodules");
     const output = await git(currentRepo, args, { timeout: 120000, operation });
     const after = await readCurrentSyncState();
     return appendSkippedSubmoduleUpdate(syncCommandResult("pull", output, before, after), dirtySubmodules);
@@ -643,8 +665,8 @@ function createGitBranchService(options) {
     }
     const dirtySubmodules = await readDirtySubmoduleWorktrees();
     const recovery = await createRecoveryPoint("pull-rebase");
-    const args = ["pull", "--progress", "--rebase"];
-    if (dirtySubmodules.length) args.push("--no-recurse-submodules");
+    const args = writer ? writer.pullArgs(true, dirtySubmodules.length > 0) : ["pull", "--progress", "--rebase"];
+    if (!writer && dirtySubmodules.length) args.push("--no-recurse-submodules");
     const output = await git(currentRepo, args, { timeout: 120000, operation });
     const after = await readCurrentSyncState();
     return appendRecoveryLine(appendSkippedSubmoduleUpdate(syncCommandResult("pullRebase", output, before, after), dirtySubmodules), recovery);
@@ -870,7 +892,10 @@ function createGitBranchService(options) {
     const deleteSha = await ensureRemoteBranchDeleteTargetFresh(remoteRef, parsed, normalizeExpectedRemoteBranchSha(body.sha));
     let output = "";
     try {
-      output = await git(currentRepo, ["push", `--force-with-lease=refs/heads/${parsed.branch}:${deleteSha}`, parsed.remote, "--delete", parsed.branch], { timeout: 120000 });
+      const args = writer
+        ? writer.leaseArgs("deleteRemoteBranch", parsed.remote, parsed.branch, deleteSha)
+        : ["push", `--force-with-lease=refs/heads/${parsed.branch}:${deleteSha}`, parsed.remote, "--delete", parsed.branch];
+      output = await git(currentRepo, args, { timeout: 120000 });
     } catch (error) {
       if (!isMissingRemoteBranchDeleteError(error)) throw error;
       const pruneOutput = await git(currentRepo, ["fetch", parsed.remote, "--prune"], { timeout: 120000 }).catch(() => "");
@@ -931,7 +956,9 @@ function createGitBranchService(options) {
       throw new Error("分支名不合法");
     });
     const currentBranch = (await git(currentRepo, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")).trim();
-    const args = branch === currentBranch ? ["branch", "-m", newBranch] : ["branch", "-m", branch, newBranch];
+    const args = writer
+      ? writer.renameBranchArgs(branch, currentBranch, newBranch)
+      : (branch === currentBranch ? ["branch", "-m", newBranch] : ["branch", "-m", branch, newBranch]);
     await git(currentRepo, args, { timeout: 60000 });
     return { ok: true, branch: newBranch, output: `已重命名分支：${branch} -> ${newBranch}` };
   }
@@ -943,8 +970,9 @@ function createGitBranchService(options) {
     if (!(await hasHeadCommit(currentRepo))) {
       throw new Error(`当前分支 ${currentBranch} 还没有任何提交，不能合并分支。请先创建首个提交后再合并。`);
     }
-    if (ref === currentBranch) throw new Error("不能把当前分支合并到自己");
-    const output = await git(currentRepo, ["merge", "--no-ff", "--no-edit", ref], { timeout: 120000 });
+    if (!writer && ref === currentBranch) throw new Error("不能把当前分支合并到自己");
+    const args = writer ? writer.integrateArgs(currentBranch, ref, false) : ["merge", "--no-ff", "--no-edit", ref];
+    const output = await git(currentRepo, args, { timeout: 120000 });
     return commandResult(output || `已合并 ${ref}`);
   }
 
@@ -957,12 +985,13 @@ function createGitBranchService(options) {
     if (!(await hasHeadCommit(currentRepo))) {
       throw new Error(`当前分支 ${currentBranch} 还没有任何提交，不能变基。请先创建首个提交后再变基。`);
     }
-    if (ref === currentBranch) throw new Error("不能把当前分支变基到自己");
+    if (!writer && ref === currentBranch) throw new Error("不能把当前分支变基到自己");
+    const args = writer ? writer.integrateArgs(currentBranch, ref, true) : ["rebase", ref];
     const dirty = await git(currentRepo, ["status", "--porcelain", "--untracked-files=all"], { stdoutOnly: true }).catch(() => "");
     if (dirty.trim()) throw new Error("当前有未提交修改。请先提交或储藏后再变基。");
     await git(currentRepo, ["rev-parse", "--verify", `${ref}^{commit}`], { timeout: 60000 });
     const recovery = await createRecoveryPoint("rebase-onto");
-    const output = await git(currentRepo, ["rebase", ref], { timeout: 120000 });
+    const output = await git(currentRepo, args, { timeout: 120000 });
     const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
     return appendRecoveryLine(commandResultWithSummary(`已将当前分支 ${currentBranch} 变基到 ${ref}，当前 HEAD 为 ${newHead}`, output), recovery);
   }
@@ -980,7 +1009,9 @@ function createGitBranchService(options) {
     await git(currentRepo, ["check-ref-format", `refs/tags/${name}`]).catch(() => {
       throw new Error("标签名不合法");
     });
-    const args = annotated ? ["tag", "-a", name, target, "-m", message] : ["tag", name, target];
+    const args = writer
+      ? writer.createTagArgs(name, target, annotated ? message : undefined)
+      : (annotated ? ["tag", "-a", name, target, "-m", message] : ["tag", name, target]);
     await git(currentRepo, args, { timeout: 60000 });
     return { ok: true, tag: name, output: `已创建 Tag ${name}` };
   }
@@ -1008,7 +1039,10 @@ function createGitBranchService(options) {
     await ensureCurrentLocalTag(body);
     const remote = await defaultRemoteName(body.remote);
     const deleteSha = await ensureRemoteTag(remote, name, normalizeExpectedTagSha(body.sha));
-    const output = await git(currentRepo, ["push", `--force-with-lease=refs/tags/${name}:${deleteSha}`, remote, `:refs/tags/${name}`], { timeout: 120000 });
+    const args = writer
+      ? writer.leaseArgs("deleteRemoteTag", remote, name, deleteSha)
+      : ["push", `--force-with-lease=refs/tags/${name}:${deleteSha}`, remote, `:refs/tags/${name}`];
+    const output = await git(currentRepo, args, { timeout: 120000 });
     return commandResultWithSummary(`已删除远端 Tag ${name}`, output);
   }
 
@@ -1160,6 +1194,7 @@ function createGitBranchService(options) {
 
     pushTag,
 
+    readRemoteBranchHeadSha,
     rebaseOntoRef,
 
     renameBranch,

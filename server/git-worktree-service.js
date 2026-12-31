@@ -29,6 +29,7 @@ const {
 
 
 function createGitWorktreeService(options) {
+  const { writer } = options;
 
   const {
 
@@ -140,10 +141,11 @@ function createGitWorktreeService(options) {
     }
     await git(currentRepo, ["cat-file", "-e", `${target}^{tree}`], { timeout: 60000 });
     const current = await readIndexTree();
-    if (current !== expected) {
+    if (!writer && current !== expected) {
       throw new Error("暂存区状态已经变化。为避免覆盖新的暂存内容，请刷新后重新撤销或恢复。");
     }
-    await git(currentRepo, ["read-tree", "--reset", target], { timeout: 60000 });
+    const args = writer ? writer.restoreIndexArgs(target, expected, current) : ["read-tree", "--reset", target];
+    await git(currentRepo, args, { timeout: 60000 });
     const after = await readIndexTree();
     return {
       ok: true,
@@ -170,7 +172,7 @@ function createGitWorktreeService(options) {
     const stash = await findForklineStash(branch, String(body.message || "").trim(), expectedSha);
     if (!stash) throw new Error("这条切换储藏已经不存在或已经变化，请刷新储藏列表后重新选择。");
     await ensureStashHasNoGitlinkChanges(stash.ref);
-    await git(currentRepo, ["stash", "pop", stash.ref], { timeout: 120000 });
+    await git(currentRepo, writer ? writer.stashArgs("pop", stash.ref) : ["stash", "pop", stash.ref], { timeout: 120000 });
     return "已恢复储藏的本地更改";
   }
 
@@ -183,9 +185,7 @@ function createGitWorktreeService(options) {
       throw new Error("当前分支还没有任何提交，不能创建储藏。请先创建首个提交，或使用“丢弃全部”清理这些未跟踪文件。");
     }
     await ensureStashSelectionHasNoSubmoduleChanges(files);
-    validateStashFiles(parseStatus(statusOutput), files);
-    const args = ["stash", "push", "-u", "-m", message];
-    if (files.length) args.push("--", ...files);
+    const args = stashPushArgs(statusOutput, message, files);
     const output = await git(currentRepo, args, { timeout: 120000 });
     return commandResult(output || `已创建储藏：${message}`);
   }
@@ -247,6 +247,14 @@ function createGitWorktreeService(options) {
     return `${details.join("；")}${remaining}`;
   }
 
+  function stashPushArgs(statusOutput, message, files) {
+    if (writer) return writer.stashPushArgs(statusOutput, message, files);
+    validateStashFiles(parseStatus(statusOutput), files);
+    const args = ["stash", "push", "-u", "-m", message];
+    if (files.length) args.push("--", ...files);
+    return args;
+  }
+
   function validateStashFiles(statusFiles, files) {
     const duplicate = findUnsafeStashDuplicatePath(statusFiles, files);
     if (duplicate) {
@@ -295,7 +303,7 @@ function createGitWorktreeService(options) {
     await ensureCleanWorktree("从储藏创建分支前，请先提交、储藏或丢弃当前工作区改动。");
     const existing = (await git(currentRepo, ["show-ref", "--verify", `refs/heads/${branch}`]).catch(() => "")).trim();
     if (existing) throw new Error(`本地分支 ${branch} 已存在，请换一个分支名。`);
-    const output = await git(currentRepo, ["stash", "branch", branch, ref], { timeout: 120000, maxBuffer: 1024 * 1024 * 8 });
+    const output = await git(currentRepo, writer ? writer.stashArgs("branch", ref, branch) : ["stash", "branch", branch, ref], { timeout: 120000, maxBuffer: 1024 * 1024 * 8 });
     const state = await readState();
     return {
       ok: true,
@@ -313,15 +321,17 @@ function createGitWorktreeService(options) {
     const operation = detectRepoOperation(currentRepo);
     if (operation) throw new Error(`仓库还有未完成操作：${operation.label}。请先继续或中止后再应用补丁。`);
     const filePath = writeTempFile("forkline-apply-patch-", patch, ".patch");
-    const checkArgs = ["apply", "--check", "--binary"];
-    const applyArgs = ["apply", "--binary"];
-    if (stage) {
-      checkArgs.push("--index");
-      applyArgs.push("--index");
-    }
-    checkArgs.push(filePath);
-    applyArgs.push(filePath);
     try {
+      let checkArgs;
+      let applyArgs;
+      if (writer) {
+        [checkArgs, applyArgs] = writer.applyPatchSteps(filePath, stage);
+      } else {
+        applyArgs = ["apply", "--binary"];
+        if (stage) applyArgs.push("--index");
+        applyArgs.push(filePath);
+        checkArgs = ["apply", "--check", ...applyArgs.slice(1)];
+      }
       await git(currentRepo, checkArgs, { timeout: 120000, maxBuffer: 1024 * 1024 * 8 });
       const output = await git(currentRepo, applyArgs, { timeout: 120000, maxBuffer: 1024 * 1024 * 8 });
       return {
@@ -414,6 +424,10 @@ function createGitWorktreeService(options) {
     const file = normalizeRepoFile(body.file);
     await ensureNotSubmoduleDiscardTarget(file);
     const statusOutput = await git(currentRepo, ["status", "--short", "-z", "--untracked-files=all", "--", file], { stdoutOnly: true });
+    if (writer) {
+      await git(currentRepo, writer.fileChangeArgs("discardWorktreeFile", file, statusOutput), { timeout: 60000 });
+      return "工作区改动已丢弃";
+    }
     const target = selectStatusFile(parseStatus(statusOutput), file, "unstaged");
     if (!target?.unstaged) throw new Error("这个文件没有可丢弃的工作区改动");
     if (target.indexStatus === "?") {
@@ -436,6 +450,7 @@ function createGitWorktreeService(options) {
   async function unstageFile(body) {
     const file = normalizeRepoFile(body.file);
     const statusOutput = await git(currentRepo, ["status", "--short", "-z", "--untracked-files=all"], { stdoutOnly: true });
+    if (writer) return git(currentRepo, writer.fileChangeArgs("unstageFile", file, statusOutput), { timeout: 60000 });
     const target = selectStatusFile(parseStatus(statusOutput), file, "staged");
     if (!target?.staged) throw new Error("这个文件没有可取消暂存的改动");
     const paths = target.previousFile ? [target.previousFile, file] : [file];
@@ -446,6 +461,10 @@ function createGitWorktreeService(options) {
     const file = normalizeRepoFile(body.file);
     await ensureNotSubmoduleDiscardTarget(file, `路径 ${file} 是独立 Git 子模块，不能从父仓库丢弃它的已暂存修改。请使用“取消暂存”仅撤销 gitlink 暂存，或进入子模块处理后再更新父仓库记录。`);
     const statusOutput = await git(currentRepo, ["status", "--short", "-z", "--untracked-files=all"], { stdoutOnly: true });
+    if (writer) {
+      await git(currentRepo, writer.fileChangeArgs("discardStagedFile", file, statusOutput), { timeout: 60000 });
+      return "已暂存改动已丢弃";
+    }
     const statusFiles = parseStatus(statusOutput);
     const target = selectStatusFile(statusFiles, file, "staged");
     if (!target?.staged) throw new Error("这个文件没有可丢弃的已暂存改动");
@@ -470,10 +489,15 @@ function createGitWorktreeService(options) {
     const file = normalizeRepoFile(body.file);
     const side = normalizeConflictSide(body.side);
     const statusOutput = await git(currentRepo, ["status", "--short", "-z", "--untracked-files=all", "--", file], { stdoutOnly: true });
-    const target = selectStatusFile(parseStatus(statusOutput), file, "conflict");
-    if (!target?.conflict) throw new Error("这个文件当前没有未解决冲突。");
-    await git(currentRepo, ["checkout", `--${side}`, "--", file], { timeout: 60000 });
-    await git(currentRepo, ["add", "--", file], { timeout: 60000 });
+    let steps;
+    if (writer) {
+      steps = writer.conflictSteps(file, side, statusOutput);
+    } else {
+      const target = selectStatusFile(parseStatus(statusOutput), file, "conflict");
+      if (!target?.conflict) throw new Error("这个文件当前没有未解决冲突。");
+      steps = [["checkout", `--${side}`, "--", file], ["add", "--", file]];
+    }
+    for (const args of steps) await git(currentRepo, args, { timeout: 60000 });
     return side === "ours" ? "已使用当前版本解决冲突并暂存" : "已使用对方版本解决冲突并暂存";
   }
 
@@ -500,15 +524,17 @@ function createGitWorktreeService(options) {
     const patch = movedFileUnstage ? extractMovedFileUnstageHunkPatch(diffOutput, hunkIndex) : extractSingleHunkPatch(diffOutput, hunkIndex);
     const patchFile = writeTempFile("forkline-hunk-", patch, ".patch");
     try {
-      const args = ["apply", "--whitespace=nowarn"];
-      if (!isUntracked && diffContext === FILE_EDITOR_DIFF_CONTEXT) args.push("--unidiff-zero");
-      if (kind === "stage") args.push("--cached");
-      if (kind === "unstage") {
-        args.push("--cached");
-        if (!movedFileUnstage) args.push("--reverse");
+      const zeroContext = !isUntracked && diffContext === FILE_EDITOR_DIFF_CONTEXT;
+      let args;
+      if (writer) {
+        args = writer.patchArgs(kind, patchFile, zeroContext, movedFileUnstage);
+      } else {
+        args = ["apply", "--whitespace=nowarn"];
+        if (zeroContext) args.push("--unidiff-zero");
+        if (kind === "stage" || kind === "unstage") args.push("--cached");
+        if (kind === "discard" || (kind === "unstage" && !movedFileUnstage)) args.push("--reverse");
+        args.push(patchFile);
       }
-      if (kind === "discard") args.push("--reverse");
-      args.push(patchFile);
       await git(currentRepo, args, { timeout: 60000, maxBuffer: 1024 * 1024 * 8 });
       if (kind === "discard") await refreshIndexStatForFile(file);
     } catch (error) {
@@ -519,6 +545,14 @@ function createGitWorktreeService(options) {
     if (kind === "stage") return isUntracked ? "已暂存此未跟踪文件改动块" : "已暂存此改动块";
     if (kind === "unstage") return "已取消暂存此改动块";
     return "工作区改动块已丢弃";
+  }
+
+  function selectedLineArgs(mode, patchFile) {
+    if (writer) return writer.selectedLineArgs(mode, patchFile);
+    const args = ["apply", "--cached", "--whitespace=nowarn", "--recount"];
+    if (mode === "unstage") args.push("--reverse");
+    args.push(patchFile);
+    return args;
   }
 
   async function stageSelectedLines(body) {
@@ -540,7 +574,7 @@ function createGitWorktreeService(options) {
     const patch = extractSelectedLinePatch(diffOutput, selectedLines, patchMode);
     const patchFile = writeTempFile("forkline-lines-", patch, ".patch");
     try {
-      await git(currentRepo, ["apply", "--cached", "--whitespace=nowarn", "--recount", patchFile], { timeout: 60000, maxBuffer: 1024 * 1024 * 8 });
+      await git(currentRepo, selectedLineArgs(patchMode, patchFile), { timeout: 60000, maxBuffer: 1024 * 1024 * 8 });
     } catch (error) {
       throw new Error(`按行暂存失败：${friendlyErrorMessage(error, { body: { action: "stageSelectedLines" } })}`);
     } finally {
@@ -565,9 +599,7 @@ function createGitWorktreeService(options) {
     const patch = extractSelectedLinePatch(diffOutput, selectedLines, patchMode);
     const patchFile = writeTempFile("forkline-lines-", patch, ".patch");
     try {
-      const args = ["apply", "--cached", "--whitespace=nowarn", "--recount"];
-      if (patchMode === "unstage") args.push("--reverse");
-      args.push(patchFile);
+      const args = selectedLineArgs(patchMode, patchFile);
       await git(currentRepo, args, { timeout: 60000, maxBuffer: 1024 * 1024 * 8 });
     } catch (error) {
       throw new Error(`按行取消暂存失败：${friendlyErrorMessage(error, { body: { action: "unstageSelectedLines" } })}`);
@@ -647,7 +679,7 @@ function createGitWorktreeService(options) {
 
     await ensureStashHasNoGitlinkChanges(ref);
 
-    return commandResult(await git(currentRepo, ["stash", "apply", ref], { timeout: 120000 }));
+    return commandResult(await git(currentRepo, writer ? writer.stashArgs("apply", ref) : ["stash", "apply", ref], { timeout: 120000 }));
 
   }
 
@@ -659,7 +691,7 @@ function createGitWorktreeService(options) {
 
     await ensureStashHasNoGitlinkChanges(ref);
 
-    return commandResult(await git(currentRepo, ["stash", "pop", ref], { timeout: 120000 }));
+    return commandResult(await git(currentRepo, writer ? writer.stashArgs("pop", ref) : ["stash", "pop", ref], { timeout: 120000 }));
 
   }
 
@@ -669,7 +701,7 @@ function createGitWorktreeService(options) {
 
     const ref = await ensureCurrentStashRef(body);
 
-    return commandResult(await git(currentRepo, ["stash", "drop", ref], { timeout: 120000 }));
+    return commandResult(await git(currentRepo, writer ? writer.stashArgs("drop", ref) : ["stash", "drop", ref], { timeout: 120000 }));
 
   }
 
@@ -677,7 +709,7 @@ function createGitWorktreeService(options) {
 
   async function stageAll() {
 
-    return commandResult(await git(currentRepo, ["add", "-A"], { timeout: 60000 }));
+    return commandResult(await git(currentRepo, writer ? writer.stageArgs() : ["add", "-A"], { timeout: 60000 }));
 
   }
 
@@ -687,7 +719,7 @@ function createGitWorktreeService(options) {
 
     const file = normalizeRepoFile(body.file);
 
-    return commandResult(await git(currentRepo, ["add", "--", file], { timeout: 60000 }));
+    return commandResult(await git(currentRepo, writer ? writer.stageArgs(file) : ["add", "--", file], { timeout: 60000 }));
 
   }
 
@@ -756,6 +788,7 @@ function createGitWorktreeService(options) {
 
     withIndexHistory,
 
+    stashPushArgs,
     validateStashFiles,
 
   };

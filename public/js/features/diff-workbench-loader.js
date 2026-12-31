@@ -228,7 +228,8 @@ function restoreDiffModalFocus() {
 function closeDiffModal() {
   els.diffModal.classList.remove("show");
   els.diffModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   els.diffModalBody.replaceChildren();
   restoreDiffModalFocus();
 }

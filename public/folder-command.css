@@ -31,13 +31,13 @@
 .folder-head strong {
   color: var(--text);
   font-size: 18px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .folder-head span {
   margin-top: 4px;
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 12px;
 }
 
@@ -54,7 +54,7 @@
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   outline: 0;
   background: var(--field);
   color: var(--text);
@@ -74,20 +74,20 @@
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--panel-2);
   color: var(--muted);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .folder-root:hover {
-  border-color: rgba(35, 199, 183, 0.7);
+  border-color: color-mix(in srgb, var(--teal) 70%, transparent);
   color: var(--text);
 }
 
 .folder-shortcut {
-  border-color: rgba(35, 199, 183, 0.38);
+  border-color: color-mix(in srgb, var(--teal) 38%, transparent);
   color: var(--text);
 }
 
@@ -112,8 +112,9 @@
   min-width: 0;
   height: 34px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
+  cursor: pointer;
   text-align: left;
 }
 
@@ -122,7 +123,7 @@
 }
 
 .folder-row.is-git {
-  background: linear-gradient(90deg, rgba(35, 199, 183, 0.12), rgba(35, 199, 183, 0.04));
+  background: color-mix(in srgb, var(--teal) 10%, transparent);
 }
 
 .folder-icon {
@@ -133,7 +134,7 @@
   background: var(--panel-3);
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .folder-row.is-git .folder-icon {
@@ -151,7 +152,7 @@
 .folder-meta {
   color: var(--muted);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .folder-empty {
@@ -182,7 +183,7 @@
   min-width: 0;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   outline: 0;
   background: var(--field);
   color: var(--text);
@@ -190,8 +191,8 @@
 }
 
 .command-body input:focus {
-  border-color: rgba(35, 199, 183, 0.8);
-  box-shadow: 0 0 0 3px rgba(35, 199, 183, 0.12);
+  border-color: color-mix(in srgb, var(--teal) 80%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 12%, transparent);
 }
 
 .command-list {
@@ -209,23 +210,25 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
+  width: 100%;
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
   color: var(--text);
+  cursor: pointer;
   text-align: left;
 }
 
 .command-row:hover,
 .command-row.active {
-  border-color: rgba(35, 199, 183, 0.7);
+  border-color: color-mix(in srgb, var(--teal) 70%, transparent);
   background: var(--panel-3);
 }
 
 .command-row.danger {
-  border-color: rgba(255, 105, 118, 0.35);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
 }
 
 .command-row:disabled {
@@ -261,14 +264,14 @@
   max-width: 150px;
   padding: 3px 7px;
   border: 1px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .command-row.danger .command-hint-pill {
-  border-color: rgba(255, 105, 118, 0.35);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
   color: var(--danger);
 }
 
@@ -278,7 +281,7 @@
   min-height: 92px;
   padding: 16px;
   border: 1px dashed var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   color: var(--muted);
   font-size: 13px;
 }

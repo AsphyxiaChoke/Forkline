@@ -249,6 +249,9 @@ function settingsAppUpdateView() {
           ? t("Windows 安装版：使用 Setup 安装器更新。")
           : t("Web / 源码版：使用 Git 快进更新；内置 Node.js 需通过完整 Web 包升级。"),
   };
+  if (update.installMode === "tauri") {
+    return { ...shared, statusClass: "current", statusText: t("手动升级"), installNote: t("请退出预览版，将新版压缩包完整解压到新目录后启动。") };
+  }
   if (installing) {
     return { ...shared, statusClass: "loading", statusText: t(update.installMessage || "正在更新并重启") };
   }
@@ -380,12 +383,12 @@ function settingsLocaleButton(locale, label, description) {
 
 function settingsRecentRepoRow(repo) {
   return `
-    <div class="settings-repo-row">
+    <button class="settings-repo-row" type="button" data-settings-open-repo="${escapeAttr(repo.path || "")}" title="${escapeAttr(repo.path || "")}">
       <div>
         <strong title="${escapeAttr(repo.name || repo.path)}">${escapeHtml(repo.name || repo.path)}</strong>
         <span title="${escapeAttr(repo.path)}">${escapeHtml(repo.path || "")}</span>
       </div>
       <em>${escapeHtml(repo.branch || t("未记录分支"))}</em>
-    </div>
+    </button>
   `;
 }

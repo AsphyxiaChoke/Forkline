@@ -1,4 +1,35 @@
 // Repository path, recent repositories, clone/init/patch, open repo, and ref selection.
+function positionRepoSwitcherPopover() {
+  if (!els.repoSwitcherPopover || els.repoSwitcherPopover.hidden || !els.repoSwitcher) return;
+  const parent = els.repoSwitcher.getBoundingClientRect();
+  const popover = els.repoSwitcherPopover.getBoundingClientRect();
+  const margin = 12;
+  const left = Math.max(margin, Math.min(parent.left, window.innerWidth - margin - popover.width));
+  els.repoSwitcherPopover.style.left = `${Math.round(left - parent.left)}px`;
+}
+
+function toggleRepoSwitcher(force, options = {}) {
+  if (!els.repoSwitcherPopover || !els.repoSwitcherToggle) return;
+  const open = typeof force === "boolean" ? force : els.repoSwitcherPopover.hidden;
+  const wasOpen = !els.repoSwitcherPopover.hidden;
+  els.repoSwitcherPopover.hidden = !open;
+  els.repoSwitcher?.classList.toggle("open", open);
+  els.repoSwitcherToggle.setAttribute("aria-expanded", String(open));
+  if (open) {
+    requestAnimationFrame(positionRepoSwitcherPopover);
+    setTimeout(() => {
+      els.repoInput?.focus();
+      els.repoInput?.select?.();
+    }, 0);
+  } else if (wasOpen && options.restoreFocus) {
+    els.repoSwitcherToggle.focus();
+  }
+}
+
+function closeRepoSwitcher(options = {}) {
+  toggleRepoSwitcher(false, options);
+}
+
 function applyFilter(value) {
   els.searchInput.value = value;
   renderCommits();
@@ -125,20 +156,23 @@ function openCloneModal() {
     toast(t("克隆操作仍在进行，请到操作日志查看进度或取消。"));
     return;
   }
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.cloneModal)) return;
   els.cloneUrlInput.value = "";
   els.cloneTargetInput.value = "";
   els.cloneOpenToggle.checked = true;
   state.cloneTargetAuto = true;
   els.cloneModal.classList.add("show");
   els.cloneModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.cloneUrlInput.focus(), 0);
 }
 
 function closeCloneModal() {
   els.cloneModal.classList.remove("show");
   els.cloneModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   state.cloneTargetAuto = false;
 }
 
@@ -263,20 +297,23 @@ async function submitCloneForm(event) {
 }
 
 function openInitModal() {
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.initModal)) return;
   const typedPath = els.repoInput.value.trim();
   const hasRealRepo = Boolean(state.data?.repo && !state.data.repo.isSample);
   els.initPathInput.value = hasRealRepo ? "" : typedPath;
   els.initOpenToggle.checked = true;
   els.initModal.classList.add("show");
   els.initModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.initPathInput.focus(), 0);
 }
 
 function closeInitModal() {
   els.initModal.classList.remove("show");
   els.initModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
 }
 
 function openPatchModal() {
@@ -284,18 +321,21 @@ function openPatchModal() {
     toast(t("请先打开真实 Git 仓库"));
     return;
   }
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.patchModal)) return;
   els.patchTextInput.value = "";
   els.patchStageToggle.checked = true;
   els.patchModal.classList.add("show");
   els.patchModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.patchTextInput.focus(), 0);
 }
 
 function closePatchModal() {
   els.patchModal.classList.remove("show");
   els.patchModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
 }
 
 async function submitPatchForm(event) {
@@ -569,12 +609,17 @@ function renderRepoDetailPlaceholder(section, title, borderColor) {
   els.detailTitle.textContent = t(title);
   els.detailSub.textContent = t(failed ? "读取失败" : "读取中");
   setActiveDiff(null);
-  els.detailBody.innerHTML = `
-    <div class="empty-panel">
-      <strong>${t(failed ? "读取失败" : "读取中")}</strong>
-      ${failed ? `<span>${escapeHtml(loadState.error)}</span><button class="mini-btn" data-repo-detail-retry="${escapeAttr(section)}" type="button">${t("刷新")}</button>` : ""}
-    </div>
-  `;
+  els.detailBody.innerHTML = failed
+    ? `
+      <div class="empty-panel">
+        <strong>${t("读取失败")}</strong>
+        <span>${escapeHtml(loadState.error)}</span>
+        <button class="mini-btn" data-repo-detail-retry="${escapeAttr(section)}" type="button">${t("刷新")}</button>
+      </div>
+    `
+    : (typeof renderInspectorSkeletonMarkup === "function"
+      ? `${renderInspectorSkeletonMarkup("list")}<span class="sr-only">${t("读取中")}</span>`
+      : `<div class="empty-panel"><strong>${t("读取中")}</strong></div>`);
   return true;
 }
 
@@ -642,7 +687,9 @@ function clearRepoScopedActionState() {
     menu?.classList?.remove?.("show");
     menu?.setAttribute?.("aria-hidden", "true");
   }
-  if (closedModal) document.body.classList.remove("modal-open");
+  if (typeof state.activeCheckoutCancel === "function") state.activeCheckoutCancel();
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else if (closedModal) document.body.classList.remove("modal-open");
 }
 
 function repositorySwitchUnsavedItems() {
@@ -700,12 +747,24 @@ async function openRepo(pathOverride = "") {
   const requestId = ++state.openRepoRequestId;
   invalidateStateRefreshes();
   state.repoHydrating = true;
+  let openPending = true;
+  if (typeof scheduleWorkspaceLoadingSkeleton === "function") {
+    scheduleWorkspaceLoadingSkeleton(
+      "openRepo",
+      () => openPending && requestId === state.openRepoRequestId,
+      () => showWorkspaceLoadingSkeleton({ history: true, worktree: true, inspector: true, inspectorMode: "details" }),
+      120
+    );
+  }
   try {
     els.openRepo.disabled = true;
     const data = await api("/api/open", { method: "POST", body: JSON.stringify({ path: repoPath, progressive: true }) });
+    openPending = false;
+    if (typeof cancelWorkspaceLoadingSkeleton === "function") cancelWorkspaceLoadingSkeleton("openRepo");
     if (requestId !== state.openRepoRequestId) return;
     const opened = await applyOpenedRepoData(data, requestId);
     if (!opened) return;
+    closeRepoSwitcher();
     saveRecentRepo(state.data.repo);
     if (!state.data.progressiveError) {
       if (!state.data.progressiveWarning) toast(t("已打开 {name}", { name: state.data.repo.name }));
@@ -713,11 +772,17 @@ async function openRepo(pathOverride = "") {
     }
     return true;
   } catch (error) {
+    openPending = false;
+    if (typeof cancelWorkspaceLoadingSkeleton === "function") cancelWorkspaceLoadingSkeleton("openRepo");
     if (requestId !== state.openRepoRequestId) return;
     state.repoHydrating = false;
+    if (state.data && typeof renderAll === "function") renderAll();
+    els.repoInput.value = repoPath;
     toast(error.message);
     return false;
   } finally {
+    openPending = false;
+    if (typeof cancelWorkspaceLoadingSkeleton === "function") cancelWorkspaceLoadingSkeleton("openRepo");
     if (requestId === state.openRepoRequestId) els.openRepo.disabled = false;
   }
 }

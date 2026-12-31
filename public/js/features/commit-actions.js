@@ -87,7 +87,10 @@ async function runCommitContextAction(action) {
   }
   if (action === "editMessage") {
     state.selectedTab = "details";
+    state.editingCommitSha = commit.sha;
     await selectCommit(commit.sha);
+    state.editingCommitSha = commit.sha;
+    renderInspector();
     setTimeout(() => els.detailBody.querySelector("[data-reword-form] input")?.focus(), 0);
     return;
   }
@@ -774,6 +777,7 @@ function needsMainline(commit) {
 function openMainlineModal(action, commit) {
   const parents = commit?.parents || [];
   if (!commit || parents.length <= 1) return;
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.mainlineModal)) return;
   state.mainlineAction = action;
   state.mainlineCommitSha = commit.sha;
   const actionText = t(action === "cherryPick" ? "挑选" : "还原");
@@ -799,14 +803,16 @@ function openMainlineModal(action, commit) {
     .join("");
   els.mainlineModal.classList.add("show");
   els.mainlineModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.mainlineOptions.querySelector("input[name='mainline']:checked")?.focus(), 0);
 }
 
 function closeMainlineModal() {
   els.mainlineModal.classList.remove("show");
   els.mainlineModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   state.mainlineAction = "";
   state.mainlineCommitSha = "";
   els.mainlineOptions.innerHTML = "";
@@ -1032,6 +1038,7 @@ function cleanRemoteWebPath(value) {
 
 function openTagModal(commit) {
   if (!commit) return;
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.tagModal)) return;
   state.tagTargetSha = commit.sha;
   els.tagNameInput.value = "";
   els.tagAnnotatedToggle.checked = false;
@@ -1039,14 +1046,16 @@ function openTagModal(commit) {
   els.tagStartText.textContent = t("基于提交 {sha} 创建 Tag。", { sha: commit.short });
   els.tagModal.classList.add("show");
   els.tagModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.tagNameInput.focus(), 0);
 }
 
 function closeTagModal() {
   els.tagModal.classList.remove("show");
   els.tagModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   state.tagTargetSha = "";
 }
 

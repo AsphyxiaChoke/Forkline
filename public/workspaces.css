@@ -16,7 +16,7 @@
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
@@ -24,7 +24,7 @@
   overflow: hidden;
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -32,7 +32,8 @@
 .branch-cleanup-summary strong {
   color: var(--text);
   font-size: 20px;
-  font-weight: 950;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -78,18 +79,25 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
+  cursor: pointer;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+}
+
+.branch-cleanup-row:hover {
+  border-color: var(--line);
+  background: var(--row-hover);
 }
 
 .branch-cleanup-row.recommended {
-  border-color: rgba(107, 213, 140, 0.35);
-  background: rgba(107, 213, 140, 0.06);
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+  background: color-mix(in srgb, var(--green) 6%, transparent);
 }
 
 .branch-cleanup-row.attention {
-  border-color: rgba(240, 184, 91, 0.35);
-  background: rgba(240, 184, 91, 0.06);
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
 }
 
 .branch-cleanup-row.current,
@@ -113,7 +121,7 @@
   min-width: 0;
   color: var(--text);
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .branch-cleanup-head strong span:last-child,
@@ -128,36 +136,50 @@
 
 .branch-cleanup-status {
   max-width: 76px;
-  padding: 2px 7px;
+  padding: 0;
   overflow: hidden;
-  border: 1px solid rgba(35, 199, 183, 0.24);
-  border-radius: 999px;
-  background: rgba(35, 199, 183, 0.08);
-  color: var(--teal);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--quiet);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.branch-cleanup-row.merged .branch-cleanup-status {
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--teal) 26%, transparent);
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+  color: var(--teal);
+  font-weight: 600;
+}
+
 .branch-cleanup-row.gone .branch-cleanup-status,
 .branch-cleanup-row.stale .branch-cleanup-status {
-  border-color: rgba(240, 184, 91, 0.34);
-  background: rgba(240, 184, 91, 0.08);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--amber) 34%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
   color: var(--amber);
+  font-weight: 600;
 }
 
 .branch-cleanup-row.occupied .branch-cleanup-status {
-  border-color: rgba(240, 99, 99, 0.34);
-  background: rgba(240, 99, 99, 0.08);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger);
+  font-weight: 600;
 }
 
 .branch-cleanup-row.protected .branch-cleanup-status,
 .branch-cleanup-row.current .branch-cleanup-status {
-  border-color: rgba(154, 166, 184, 0.24);
-  background: rgba(154, 166, 184, 0.08);
-  color: var(--muted);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--quiet);
+  font-weight: 500;
 }
 
 .branch-cleanup-meta {
@@ -174,9 +196,9 @@
 .branch-cleanup-last code {
   min-width: 0;
   color: var(--blue);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .branch-cleanup-last span,
@@ -185,7 +207,7 @@
   color: var(--quiet);
   font-size: 11px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .branch-cleanup-row p {
@@ -218,7 +240,7 @@
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
@@ -237,13 +259,14 @@
 .worktree-meta span {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .worktree-summary strong {
   color: var(--text);
   font-size: 20px;
-  font-weight: 950;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -252,9 +275,9 @@
   gap: 8px;
   min-width: 0;
   padding: 10px;
-  border: 1px solid rgba(92, 169, 255, 0.28);
-  border-radius: 8px;
-  background: rgba(92, 169, 255, 0.06);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
 }
 
 .worktree-create label {
@@ -269,17 +292,17 @@
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   outline: none;
   background: var(--panel-2);
   color: var(--text);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .worktree-create input:focus {
-  border-color: rgba(92, 169, 255, 0.68);
-  box-shadow: 0 0 0 2px rgba(92, 169, 255, 0.12);
+  border-color: color-mix(in srgb, var(--blue) 68%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 12%, transparent);
 }
 
 .worktree-actions,
@@ -310,18 +333,18 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
 .worktree-row.current {
-  border-color: rgba(35, 199, 183, 0.34);
-  background: rgba(35, 199, 183, 0.06);
+  border-color: color-mix(in srgb, var(--teal) 34%, transparent);
+  background: color-mix(in srgb, var(--teal) 6%, transparent);
 }
 
 .worktree-row.prunable {
-  border-color: rgba(240, 184, 91, 0.34);
-  background: rgba(240, 184, 91, 0.06);
+  border-color: color-mix(in srgb, var(--amber) 34%, transparent);
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
 }
 
 .worktree-row-head {
@@ -339,7 +362,7 @@
   min-width: 0;
   color: var(--text);
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .worktree-row-head strong span:last-child {
@@ -351,52 +374,57 @@
 
 .worktree-status {
   max-width: 92px;
-  padding: 2px 7px;
+  padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--quiet);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .worktree-status.ok {
-  border-color: rgba(35, 199, 183, 0.34);
-  color: var(--teal);
+  border-color: transparent;
+  color: var(--quiet);
 }
 
 .worktree-status.warn {
-  border-color: rgba(240, 184, 91, 0.38);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--amber) 38%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
   color: var(--amber);
+  font-weight: 600;
 }
 
 .worktree-status.danger {
-  border-color: rgba(240, 99, 99, 0.38);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger);
+  font-weight: 600;
 }
 
 .worktree-path {
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 500;
 }
 
 .worktree-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px 10px;
   min-width: 0;
 }
 
 .worktree-meta span {
   max-width: 100%;
-  padding: 3px 7px;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  background: var(--panel-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .submodule-dashboard {
@@ -418,7 +446,7 @@
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
@@ -436,13 +464,14 @@
 .submodule-meta span {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .submodule-summary strong {
   color: var(--text);
   font-size: 20px;
-  font-weight: 950;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -473,23 +502,23 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
 .submodule-row.ok {
-  border-color: rgba(35, 199, 183, 0.28);
-  background: rgba(35, 199, 183, 0.05);
+  border-color: var(--line-soft);
+  background: var(--field);
 }
 
 .submodule-row.warn {
-  border-color: rgba(240, 184, 91, 0.34);
-  background: rgba(240, 184, 91, 0.06);
+  border-color: color-mix(in srgb, var(--amber) 34%, transparent);
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
 }
 
 .submodule-row.danger {
-  border-color: rgba(240, 99, 99, 0.36);
-  background: rgba(240, 99, 99, 0.07);
+  border-color: color-mix(in srgb, var(--danger) 36%, transparent);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
 }
 
 .submodule-row-head {
@@ -507,7 +536,7 @@
   min-width: 0;
   color: var(--text);
   font-size: 13px;
-  font-weight: 950;
+  font-weight: 600;
 }
 
 .submodule-row-head strong span:last-child {
@@ -519,38 +548,44 @@
 
 .submodule-status {
   max-width: 96px;
-  padding: 2px 7px;
+  padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--quiet);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .submodule-status.ok {
-  border-color: rgba(35, 199, 183, 0.34);
-  color: var(--teal);
+  border-color: transparent;
+  color: var(--quiet);
 }
 
 .submodule-status.warn {
-  border-color: rgba(240, 184, 91, 0.38);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--amber) 38%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
   color: var(--amber);
+  font-weight: 600;
 }
 
 .submodule-status.danger {
-  border-color: rgba(240, 99, 99, 0.38);
+  padding: 2px 7px;
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger);
+  font-weight: 600;
 }
 
 .submodule-path,
 .submodule-url {
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 500;
 }
 
 .submodule-url {
@@ -560,14 +595,13 @@
 .submodule-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px 10px;
   min-width: 0;
 }
 
 .submodule-meta span {
   max-width: 100%;
-  padding: 3px 7px;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  background: var(--panel-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }

@@ -7,7 +7,7 @@
   margin-bottom: 12px;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
@@ -64,7 +64,7 @@
   color: var(--quiet);
   cursor: pointer;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .ui-diagnostic-stack pre {
@@ -95,25 +95,12 @@
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-left-width: 3px;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--field);
 }
 
-.operation-log-item.success {
-  border-left-color: var(--teal);
-}
-
 .operation-log-item.error {
-  border-left-color: var(--danger);
-}
-
-.operation-log-item.cancelled {
-  border-left-color: var(--quiet);
-}
-
-.operation-log-item.running {
-  border-left-color: var(--amber);
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--line-soft));
 }
 
 .operation-log-head {
@@ -125,30 +112,38 @@
 }
 
 .log-status {
-  min-width: 34px;
-  padding: 3px 6px;
-  border-radius: 999px;
-  background: rgba(35, 199, 183, 0.14);
-  color: var(--teal);
+  min-width: 0;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--quiet);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 500;
   text-align: center;
 }
 
 .operation-log-item.error .log-status {
-  background: rgba(240, 99, 99, 0.12);
+  min-width: 34px;
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger);
+  font-weight: 600;
 }
 
 .operation-log-item.cancelled .log-status {
-  background: color-mix(in srgb, var(--quiet) 16%, transparent);
+  min-width: 34px;
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--quiet) 14%, transparent);
   color: var(--quiet);
+  font-weight: 600;
 }
 
 .operation-log-item.running .log-status {
   min-width: 46px;
-  background: rgba(240, 184, 91, 0.14);
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
   color: var(--amber);
+  font-weight: 600;
 }
 
 .running-log-section {
@@ -161,7 +156,7 @@
 .running-log-title {
   color: var(--amber);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 600;
 }
 
 .operation-log-head strong,
@@ -183,7 +178,7 @@
   color: var(--quiet);
   font-size: 11px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .operation-log-meta {
@@ -193,11 +188,11 @@
   min-width: 0;
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .operation-log-meta code {
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
 }
 
 .operation-log-command {
@@ -217,7 +212,7 @@
   border-radius: 6px;
   background: var(--panel);
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
   line-height: 1.4;
   white-space: pre-wrap;
@@ -238,7 +233,7 @@
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
   line-height: 1.45;
 }
@@ -249,7 +244,7 @@
   place-items: center;
   padding: 18px;
   border: 1px dashed var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   color: var(--quiet);
   font-size: 13px;
   font-weight: 700;

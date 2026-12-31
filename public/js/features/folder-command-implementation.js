@@ -1,16 +1,22 @@
 // Full folder picker and command palette behavior, loaded on first use.
 async function openFolderModal() {
-  if (otherModalOpen()) return;
+  if (typeof prepareExclusiveModal === "function") {
+    if (!prepareExclusiveModal(els.folderModal)) return;
+  } else if (otherModalOpen()) {
+    return;
+  }
   els.folderModal.classList.add("show");
   els.folderModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   const currentPath = state.data?.repo && !state.data.repo.isSample ? state.data.repo.path : recentRepos()[0]?.path || "";
   await loadFolder(els.repoInput.value.trim() || currentPath);
 }
 function closeFolderModal() {
   els.folderModal.classList.remove("show");
   els.folderModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
 }
 
 async function loadFolder(pathValue = "") {
@@ -80,7 +86,11 @@ async function openSelectedFolder() {
 }
 
 function openCommandPalette() {
-  if (otherModalOpen()) return;
+  if (typeof prepareExclusiveModal === "function") {
+    if (!prepareExclusiveModal(els.commandPalette)) return;
+  } else if (otherModalOpen()) {
+    return;
+  }
   hideCommitContextMenu();
   hideBranchContextMenu();
   hideFileContextMenu();
@@ -92,7 +102,8 @@ function openCommandPalette() {
   renderCommandPalette();
   els.commandPalette.classList.add("show");
   els.commandPalette.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.commandInput.focus(), 0);
 }
 
@@ -113,7 +124,8 @@ function otherModalOpen() {
 function closeCommandPalette() {
   els.commandPalette.classList.remove("show");
   els.commandPalette.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   state.commandPaletteIndex = 0;
 }
 

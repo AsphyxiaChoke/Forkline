@@ -45,6 +45,7 @@ async function openFileEditor(filePath, previousFilePath = "", options = {}) {
     return false;
   }
 
+  if (typeof closeBlockingModals === "function" && !closeBlockingModals()) return false;
   destroyFileEditorInstance();
   resetFileEditorSearchUi();
   const repoPath = repoPathSnapshot();

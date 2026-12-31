@@ -56,6 +56,7 @@ function applyLocale(locale, persist = true) {
   document.documentElement.dataset.locale = normalized;
   if (persist) (window.ForklinePreferenceStorage?.storage || localStorage).setItem(localeStorageKey, normalized);
   applyStaticLocaleEntries();
+  if (typeof refreshThemeLocale === "function") refreshThemeLocale();
   return normalized;
 }
 

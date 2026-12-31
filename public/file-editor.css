@@ -24,7 +24,7 @@
   max-height: calc(100vh - 24px);
   pointer-events: auto;
   transform: translate(-50%, -50%);
-  border-radius: 8px;
+  border-radius: 6px;
   resize: none;
 }
 
@@ -37,11 +37,11 @@
   right: 2px;
   bottom: 2px;
   z-index: 12;
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   cursor: nwse-resize;
   touch-action: none;
-  background: linear-gradient(135deg, transparent 0 44%, var(--line-strong) 44% 54%, transparent 54% 66%, var(--teal) 66% 78%, transparent 78%);
+  background: linear-gradient(135deg, transparent 0 50%, var(--line) 50% 58%, transparent 58% 72%, var(--line-strong) 72% 80%, transparent 80%);
 }
 
 .file-editor-head {
@@ -49,11 +49,11 @@
   grid-row: 1;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--topbar) 82%, var(--panel-2));
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--topbar);
   cursor: move;
   touch-action: none;
   user-select: none;
@@ -61,8 +61,6 @@
 
 .file-editor-head > div {
   min-width: 0;
-  padding-left: 10px;
-  border-left: 3px solid var(--teal);
 }
 
 .file-editor-head strong,
@@ -75,8 +73,8 @@
 }
 
 .file-editor-head strong {
-  font-size: 15px;
-  font-weight: 950;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .file-editor-head span {
@@ -101,7 +99,7 @@
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line-soft);
-  border-radius: 6px;
+  border-radius: 7px;
   background: color-mix(in srgb, var(--panel-3) 82%, var(--field));
 }
 
@@ -168,7 +166,7 @@ body.file-editor-window-resizing * {
 .file-editor-search-field > span {
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .file-editor-search-field input {
@@ -197,7 +195,7 @@ body.file-editor-window-resizing * {
   height: 30px;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -240,6 +238,7 @@ body.file-editor-window-resizing * {
   height: 30px;
   color: var(--muted);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   line-height: 30px;
   text-align: right;
   text-overflow: ellipsis;
@@ -262,7 +261,7 @@ body.file-editor-window-resizing * {
   color: var(--muted);
   font-family: var(--font-code);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -370,7 +369,7 @@ body.file-editor-window-resizing * {
 
 .file-editor-conflict-theirs .CodeMirror,
 .file-editor-merge .CodeMirror-merge-right .CodeMirror {
-  background: color-mix(in srgb, var(--warning) 7%, var(--field));
+  background: color-mix(in srgb, var(--amber) 7%, var(--field));
 }
 
 .file-editor-merge .CodeMirror-merge-pane {
@@ -533,17 +532,16 @@ body.file-editor-window-resizing * {
   display: grid;
   place-items: center;
   left: 50% !important;
-  width: 40px;
-  height: 26px;
+  width: 30px;
+  height: 20px;
   margin-top: 0;
   transform: translate(-50%, -50%);
-  border: 1px solid color-mix(in srgb, var(--teal) 72%, var(--line-strong));
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--panel-2) 82%, var(--teal));
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--muted);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 600;
   line-height: 1;
   pointer-events: auto;
 }
@@ -557,8 +555,9 @@ body.file-editor-window-resizing * {
 .file-editor-merge .CodeMirror-merge-copy:focus-visible {
   border-color: var(--teal);
   outline: 0;
-  background: color-mix(in srgb, var(--panel-2) 66%, var(--teal));
-  box-shadow: var(--focus-ring), 0 3px 10px rgba(0, 0, 0, 0.28);
+  background: var(--row-selected);
+  color: var(--text);
+  box-shadow: var(--focus-ring);
 }
 
 .file-editor-merge .CodeMirror-merge-left .CodeMirror-merge-l-chunk {
@@ -571,26 +570,26 @@ body.file-editor-window-resizing * {
 
 .file-editor-merge .CodeMirror-merge-left .CodeMirror-merge-l-chunk-start,
 .file-editor-merge .CodeMirror-merge-left .CodeMirror-merge-l-chunk-end {
-  border-color: var(--danger);
-  border-width: 2px;
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  border-width: 1px;
 }
 
 .file-editor-merge .CodeMirror-merge-editor .CodeMirror-merge-l-chunk-start,
 .file-editor-merge .CodeMirror-merge-editor .CodeMirror-merge-l-chunk-end {
-  border-color: var(--green);
-  border-width: 2px;
+  border-color: color-mix(in srgb, var(--green) 55%, var(--line));
+  border-width: 1px;
 }
 
 .file-editor-merge .CodeMirror-merge-l-deleted {
   background-color: color-mix(in srgb, var(--danger) 8%, transparent);
   background-image: none;
-  box-shadow: inset 0 -2px 0 var(--danger);
+  box-shadow: inset 0 -1px 0 var(--danger);
 }
 
 .file-editor-merge .CodeMirror-merge-l-inserted {
   background-color: color-mix(in srgb, var(--green) 7%, transparent);
   background-image: none;
-  box-shadow: inset 0 -2px 0 var(--green);
+  box-shadow: inset 0 -1px 0 var(--green);
 }
 
 .file-editor-merge .CodeMirror-merge-l-deleted {
@@ -610,7 +609,8 @@ body.file-editor-window-resizing * {
 }
 
 .file-editor-merge .cm-s-default .cm-comment {
-  color: var(--green);
+  color: var(--quiet);
+  font-style: italic;
 }
 
 .file-editor-merge .cm-s-default .cm-keyword,
@@ -858,7 +858,6 @@ html[data-window="file-editor"] .file-editor-dialog::before {
   min-width: 0;
   border-bottom: 1px solid var(--line-soft);
   background: var(--topbar);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.025);
   -webkit-app-region: drag;
 }
 

@@ -11890,3 +11890,383 @@ Remove-Item -LiteralPath 'tests/helpers/layout-drag.js','docs/ISSUE_3_DRAG_PERFO
 - dist/release-0.4.24-verified/：Git 忽略的正式附件与审计证据；本机备份目录的 release-verify.cjs 仅修正许可证文本分类，不加入产品或提交。
 - 下载大附件时仅对本轮 curl 命令使用已有 http://127.0.0.1:7897 代理断点续传，未改变系统或 Git 全局代理，未重新授权。
 - 回滚点：本轮文档前 main=5784a2e。若需撤销文档，在正式仓库执行 git restore --source=5784a2e -- docs/REPOSITORY_REFRESH.md docs/WORKFLOW_IMPROVEMENTS.md docs/RELEASE_NOTES_v0.4.24.md docs/PACKAGING.md 后单独提交，保留 progress.md 历史。工单如需重开可执行 gh issue reopen 16 --repo AsphyxiaChoke/Forkline；产品回退应另发修正版本，不移动既有标签或覆盖附件。本轮未执行回滚。
+
+
+## 2026-11-23 - Task: 清理 Forkline 本地旧打包产物
+### What was done
+- 按要求直接删除旧本机构建、测试缓存和正式发布附件的解压副本。保留 v0.4.24 原始发布附件、校验记录、源码及已有工作区修改。
+### Testing
+- 回读确认 20 个目标已移除，清单大小 5.71 GiB；C 盘可用空间从 42.41 GiB 到 48.12 GiB。
+- 12 份保护文件的 SHA-256 在清理前后完全一致。
+- 记录本日志前，清理前后 Git 工作区状态一致：True。
+### Notes
+- dist/electron-localappdata：删除旧产物、可重建缓存或已核实的副本。
+- dist/installer：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-header-installer：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-header-portable：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-installer：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-portable：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-refresh-installer：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-refresh-portable：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-workflow-installer：删除旧产物、可重建缓存或已核实的副本。
+- dist/local-0.4.24-workflow-portable：删除旧产物、可重建缓存或已核实的副本。
+- dist/npm-electron-cache：删除旧产物、可重建缓存或已核实的副本。
+- dist/npm-outdated-cache：删除旧产物、可重建缓存或已核实的副本。
+- dist/playwright-localappdata：删除旧产物、可重建缓存或已核实的副本。
+- dist/playwright-npm-cache：删除旧产物、可重建缓存或已核实的副本。
+- dist/Forkline-v0.3.0-windows-x64.zip：删除旧产物、可重建缓存或已核实的副本。
+- dist/Forkline-v0.3.0-windows-x64.zip.sha256：删除旧产物、可重建缓存或已核实的副本。
+- dist/Forkline-v0.4.16-windows-x64-portable.zip：删除旧产物、可重建缓存或已核实的副本。
+- dist/Forkline-v0.4.16-windows-x64-portable.zip.sha256：删除旧产物、可重建缓存或已核实的副本。
+- dist/release-0.4.24-verified/portable-extracted：删除旧产物、可重建缓存或已核实的副本。
+- dist/release-0.4.24-verified/web-extracted：删除旧产物、可重建缓存或已核实的副本。
+- progress.md：追加本轮清理范围和验证结果。
+- 恢复方式：本轮直接删除，不保留旧本地副本；需要使用正式包时可从 dist/release-0.4.24-verified/ 解压或运行保留的附件，需要重新打包时可在项目根目录运行 build-portable.cmd，安装包按 docs/PACKAGING.md 的发布流程重建。
+
+## 2026-12-30 - Task: Forkline 第一阶段 Rust/Tauri 桌面预览版
+### What was done
+- 增加可单独解压试跑的 Windows x64 预览版。独立窗口复用现有界面、随包 Node.js 和系统 Git，以独立来源保存最近仓库；窗口退出时通过管道触发现有服务清理。加入中等宽度的顶栏排版，保持“打开”可点击。
+- 预览包与原安装版、绿色版和 Web 包并列，未发布。提供本地试用、重新构建和回退说明。
+### Testing
+- Windows x64：Rust 1.93.0、MSVC 14.44、SDK 10.0.26100，cargo build --release --locked 通过。两个 cjs 的 node --check 通过；node --test --test-concurrency=1 tests/server-shutdown.test.js tests/git-runtime.test.js 为 6/6 通过。
+- Windows 实际窗口 WebView2 + Playwright：临时中文空格路径、两分支三提交、刷新、重启恢复、UTF-8 修改对照、GBK 未跟踪文件、历史 C 文件行对齐、33 组窗口宽度下“打开”可点击均通过。主窗口正常关闭、主进程强制退出后 Node 消失；占用 15177 模拟冲突时弹窗退出，未连接占位服务。
+- 同机同一临时小仓库，每版预热后交替各 5 次，进程启动至自动化检测到图谱和两条工作区记录（含连接耗时），中位数 Electron 934 ms、预览版 896 ms。1.6 秒后进程树专用提交内存中位数 353.9 / 289.0 MiB，工作集加总 528.3 / 492.8 MiB（含共享页）。启动耗时区间重叠；未验收大仓库、远端读写、发布更新和其他电脑。
+- 绿色 ZIP 134579874 / 34947484 字节，预览版包含 Node 24.13.0，使用系统 WebView2。ZIP CRC、解压后 151 个文件与实测目录逐字节比对通过，交付目录启动通过，ZIP SHA-256 c47082c7657e5e13e4b65d38edf1d32a909b0d25bbf77a8a67b4a42ae423d4b3。
+### Notes
+- src-tauri/.gitignore：排除 Cargo 产物与 Tauri 生成的本机架构文件。
+- src-tauri/Cargo.toml：定义桌面程序和 Windows 依赖。
+- src-tauri/Cargo.lock：固定本次编译验证的依赖版本。
+- src-tauri/build.rs：执行 Tauri 构建步骤。
+- src-tauri/tauri.conf.json：配置独立标识、图标及手动创建窗口。
+- src-tauri/src/main.rs：启动并核对本实例服务、创建窗口、限制导航和清理子进程。
+- src-tauri/preview.cjs：把父进程管道关闭转交原服务的退出处理。
+- src-tauri/preview.css：仅在预览包调整顶栏路径和搜索布局。
+- src-tauri/build-preview.cjs：编译并组装预览目录和 ZIP。
+- docs/Tauri桌面预览版.md：记录试用、构建、验证与回退方式。
+- dist/tauri-preview/Forkline-Preview-windows-x64.zip：本地预览压缩包，Git 忽略。
+- dist/tauri-preview/Forkline-Preview/：上述压缩包的解压试用目录，Git 忽略。
+- progress.md：在已有本地记录后追加本轮验收数据。
+- 回退：退出预览版，在项目根目录运行 start-electron.cmd 即可使用原版。代码回滚点为 main 0608fba 加施工前本地改动；核对无其他新增内容后，仅将本轮新增的 src-tauri/、docs/Tauri桌面预览版.md 和 dist/tauri-preview/ 移出项目。保留进度历史和既有本地编辑。
+
+## 2026-12-30 - Task: Forkline 第二阶段 Rust 仓库读取与预览版重复启动修复
+### What was done
+- Windows 预览版通过随包原生模块读取 HEAD、拆分本地和远端引用与标签、生成历史查询并解析提交图、解析工作区和索引、计算文件内容摘要。沿用 Node.js 的 Git CLI 调用、异步文件读取、监听、缓存和写入前校验；常规 Web 和 Electron 沿用原读取路径。
+- 预览版重复打开时唤起已有主窗口，服务已启动但窗口未创建时做短暂等待。更新本地预览程序、ZIP 与试用说明。
+### Testing
+- Rust 1.93.0、MSVC 14.44、Windows SDK 10.0.26100，cargo build --workspace --release --locked 通过，三个服务与打包脚本 node --check 通过。原版 backend-modules、backend-services、worktree-refresh、git-snapshot-guards、repository-history-performance、sync-state-performance、git-runtime、server-shutdown 共 63/63 通过。
+- 最初接口测试使用 ADMINI~1，Git 返回 Administrator 导致路径保护拒绝，原 JS 版本复现。在独立临时目录指定完整 TEMP/TMP 后，单模块和最终随包 Node v24.13.0 + 原生模块分别运行 tests/git-api.test.js 均为 31/31，无失败无跳过。单独编译与工作区编译的模块哈希不同，交付采用已整包复测的 23447b53ea7e15bc808d6331450248c06c4111fd6d9e8f8f6fe4b080e4d45298。
+- 两版实际服务对同一批临时仓库的 33 份完整 JSON 响应一致。含空仓库、独立工作树分离 HEAD、中文分支/标签、合并与分页、重命名、二进制、空文件、部分暂存、冲突、等长内容变更和 4000 文件工作区。大工作区快照 2604356200014630020c6e2ca9a173b461984f87216a6c67132f4bb9493bf2a1。
+- 本机预热各 1 次后交替 5 轮，接口中位数（第一阶段 / 第二阶段，毫秒）：24 提交仓库渐进打开 150.30 / 156.98，全部分支历史 68.90 / 62.84，4000 文件首次补齐 432.52 / 423.57，无变化刷新 76.33 / 70.32。波动区间重叠，未证实整体提速。
+- Windows 实窗复现重复启动及连续启动冲突，修复后主窗口恢复并前置，保留页面；同时启动两份仅留一个窗口；其他程序占用端口时不误连。强制结束自建测试实例后 Node 退出、端口释放。交付目录重启恢复中文仓库并切换 23/24 条历史通过。两个候选包仅桌面 EXE 不同，最终 ZIP 完整性、解压目录 152 文件逐字节、测试副本 app 全量核对通过。未在用户真实仓库执行写操作，未对外发布。
+### Notes
+- src-tauri/Cargo.toml：将桌面程序和读取模块纳入统一工作区。
+- src-tauri/Cargo.lock：固定原生绑定及相关依赖版本。
+- src-tauri/repo-reader/Cargo.toml：定义 Node-API 动态库及摘要依赖。
+- src-tauri/repo-reader/build.rs：配置原生模块构建。
+- src-tauri/repo-reader/src/lib.rs：实现 HEAD、引用及提交历史处理。
+- src-tauri/repo-reader/src/worktree.rs：实现状态、索引记录解析与文件摘要计算。
+- src-tauri/src/main.rs：按窗口类唤起并恢复已有预览窗口。
+- src-tauri/build-preview.cjs：一起编译并组装桌面程序与原生模块。
+- server/repository-service.js：只在预览版加载读取模块并转交各服务。
+- server/repository-state-service.js：接入引用、历史查询和展示用工作区读取。
+- server/repository-worktree-service.js：接入历史解析、工作区扫描和增量快照。
+- docs/Tauri桌面预览版.md：更新功能边界、构建及验收方式。
+- dist/tauri-preview/Forkline-Preview/Forkline-Preview.exe：更新本地预览入口。
+- dist/tauri-preview/Forkline-Preview/app/forkline-repo-reader.node：加入原生读取模块。
+- dist/tauri-preview/Forkline-Preview/app/server/repository-service.js：同步预览版读取入口。
+- dist/tauri-preview/Forkline-Preview/app/server/repository-state-service.js：同步状态读取。
+- dist/tauri-preview/Forkline-Preview/app/server/repository-worktree-service.js：同步工作区读取。
+- dist/tauri-preview/Forkline-Preview-windows-x64.zip：本地包 35138352 字节，SHA-256 b84f278c083c9552568fe1dd28ee2cd6e3f76a9b93a9a33630b393b8eb37e1c6。
+- progress.md：仅追加本轮记录。
+- 回滚点：C:\Users\Administrator\AppData\Local\Temp\forkline-tauri-20261230-d37323\stage2-03qzgc\before。退出预览版后将备份内 dist/tauri-preview 的第一阶段 ZIP 解压到新目录运行即可。源码按备份中对应路径逐项比对后恢复本轮差异，仅移出本轮新增的 src-tauri/repo-reader/，保留进度历史和其他本地改动。
+
+## 2026-12-30 - Task: Forkline 第三阶段 Rust 常用 Git 写操作与预览包验证
+### What was done
+- 在 Tauri 预览版中用 Rust 处理暂存与撤销、提交与追加、分支、储藏、冲突、历史编辑和同步的关键判断、操作顺序及 Git 参数。保留系统 Git、现有快照复核、恢复点写入和进程取消。Web 与 Electron 仍使用 JavaScript 实现。
+- 修复两条入口共用的首次提交和远端签出问题：仅在 Git 明确报告初始分支时跳过创建旧 HEAD 恢复点，签出前实际核对远端分支最新提交。刷新后可重新确认，旧请求不会先储藏或切换。
+- 已更新 Windows x64 本地试用目录、ZIP 与中文说明。
+### Testing
+- 第二阶段包在临时仓库复现首次提交 HTTP 400（fatal: Needed a single revision）和远端签出未找到 readRemoteBranchHeadSha；修复后两条路径均通过新增测试。
+- 5 个 Git 服务和 tests/git-api.test.js 的 node --check 通过；Rust 1.93.0、Node 24.13.0，按 Cargo.lock 离线编译整个工作区并组装 ZIP 成功。
+- 原版 Node 测试 100/100 通过（原 8 组 63 项及 Git API 37 项）。从新 ZIP 解压、使用随包 Node 与原生模块复测 45/45 通过（Git API 37 项、快照保护 8 项）。两组有重叠。受限环境下临时仓库初始化曾无法写入 HEAD，完整测试在独立临时目录用相同测试条件执行。
+- 真实临时 Git 仓库覆盖重命名后编辑及旧路径重建、过期快照拒绝、索引和提交撤销重做、补丁及按行暂存、倒序选择提交改说明、合并/挑选/还原/变基冲突和子模块保护。本地裸仓库与第二份克隆验证远端签出、拉取、推送、主干保护、安全强推拒绝外部新提交及重新确认后的成功路径。未使用真实托管远端。
+- 固定时间、模拟 Git 引用写入，连续三次创建同名恢复点分别生成 commit、commit-2、commit-3，保留三个不同提交，结果与原版一致。
+- Windows 实窗：从新 ZIP 启动，在独立配置和中文路径空仓库点击暂存及提交，核对 Git 中文摘要、正文、文件内容和干净状态。最小化后再次启动唤起原窗口，退出码 0，无遗留 Node 子进程，15177 已释放。交付目录与解压文件 SHA-256 逐一比对 152/152 一致。
+### Notes
+- src-tauri/repo-reader/src/lib.rs：注册写操作和分支处理模块。
+- src-tauri/repo-reader/src/writes.rs：实现索引、文件、储藏、提交、冲突步骤、历史编辑及恢复点命名。
+- src-tauri/repo-reader/src/branches.rs：实现分支、标签和同步参数及推送保护判断。
+- server/git-operations-service.js：接入写操作模块，保留快照门槛，处理首次提交及远端目标复核。
+- server/git-worktree-service.js：接入文件、索引、储藏、冲突选边、按行按块操作和补丁试检。
+- server/git-branch-service.js：接入分支与远端写操作，共享远端分支提交查询。
+- server/git-history-service.js：接入提交重放、历史队列、重置和冲突后的操作。
+- server/git-recovery-service.js：接入恢复点命名与恢复重置命令。
+- tests/git-api.test.js：新增首次提交、文件保护、历史队列、变基冲突、远端签出及安全强推 6 项集成测试。
+- docs/Tauri桌面预览版.md：更新试用、读写分工和复测步骤。
+- dist/tauri-preview/Forkline-Preview/Forkline-Preview.exe：更新随包桌面入口。
+- dist/tauri-preview/Forkline-Preview/app/forkline-repo-reader.node：更新原生模块，SHA-256 af58ac4a1695c25047a062ba3faa197620eb954d4abd6c05621aea5455fc4dc7。
+- dist/tauri-preview/Forkline-Preview/app/server/git-operations-service.js：同步操作入口。
+- dist/tauri-preview/Forkline-Preview/app/server/git-worktree-service.js：同步工作区写入。
+- dist/tauri-preview/Forkline-Preview/app/server/git-branch-service.js：同步分支与远端操作。
+- dist/tauri-preview/Forkline-Preview/app/server/git-history-service.js：同步历史与冲突操作。
+- dist/tauri-preview/Forkline-Preview/app/server/git-recovery-service.js：同步恢复点处理。
+- dist/tauri-preview/Forkline-Preview-windows-x64.zip：更新本地试用包，35206462 字节，SHA-256 11764d07f14bcc2fa4f95f62830b636ac9500892cebcefa090116816f2efc5a3。
+- progress.md：仅追加本轮记录。
+- 回滚点：C:\Users\Administrator\AppData\Local\Temp\forkline-tauri-20261230-d37323\stage3-tBdYP2\before。关闭预览版，将备份内 dist\tauri-preview\Forkline-Preview-windows-x64.zip 解压至新目录，运行其中的 Forkline-Preview.exe 可用第二阶段。源码逐项对照备份同名文件仅恢复本轮差异，移出本轮新增的 branches.rs、writes.rs，保留已有修改与进度历史。
+
+## 2026-12-30 - Task: Forkline 第四阶段 Rust 文件读写、仓库目录扫描和 Git 历史编辑助手
+### What was done
+- 预览版改用 Rust 扫描仓库目录、识别链接工作树和上级仓库，继续按中文数字顺序列出目录和候选。
+- Rust 接管工作区文件的路径与大小检查、读取、UTF-8 编解码、快照复核和同目录临时文件替换。两套入口的 GBK / GB18030 保存都增加写前往返校验，无法原样保存的字符会提示错误并保留原文件。
+- 预览版的 Git 历史重放直接调用随包 Rust 助手，按实际重放顺序分配提交说明。保留系统 Git；本地请求、Git 进程管理、监听与缓存、旧编码转换仍由 Node.js 负责。
+- 更新 Windows x64 预览目录、ZIP 及试用说明。
+### Testing
+- 5 个服务文件、打包脚本和 Git API 测试的 node --check 通过。按 Cargo.lock 离线编译整个 Rust 工作区并打包成功。forkline-backend 的 release 测试 3/3 通过：部分写入中断、替换前外部修改均保留原内容或外部版本并清理临时文件；历史助手按 Git 顺序处理缩写及多行中文，拒绝缺失、重复或歧义目标。
+- 在第三阶段包复现 GBK 保存“原文𠀀”后变成“原文?”。修复后原版和新包均拒绝该次保存，原始字节不变；GB18030 扩展汉字可正常保存，逐字节比对通过。新包实测 Windows 目录联接指向仓库外和 .git 均拒绝读写，目标内容未变。
+- 原版 Node 回归 105/105 通过。最终 ZIP 解压后从含中文和空格的程序目录用随包 Node 运行 48/48 通过（Git API 38、快照保护 8、编辑器缓存 2，与原版有重叠）。旧版 ASCII 请求头用例在临时目录含中文时由客户端拒绝发送；将临时仓库根目录单独设为 ASCII 完整路径，保留中文程序路径和全部断言复测通过。
+- 真实临时仓库覆盖唯一和多个子仓库、链接工作树及中文自然排序，UTF-8 BOM、CRLF、过期快照、文件大小限制和历史查看，修改说明、压缩、修补、丢弃、冲突后继续和恢复点。同步仅使用本地模拟远端，未验证托管远端。
+- Windows 实窗从最终 ZIP 启动，独立配置打开中文路径临时仓库，双击说明.txt 编辑并保存两行中文，确认快照刷新，暂存后创建首次提交。磁盘和 Git 提交文件字节均与预期一致，工作区干净。再次启动唤起原窗口，退出码 0，无遗留 Node 子进程，15177 端口已释放。构建目录、ZIP 和交付目录逐文件 SHA-256 一致（153/153）。
+### Notes
+- src-tauri/Cargo.toml：将后台库加入预览版工作区。
+- src-tauri/Cargo.lock：锁定后台本地包及依赖关系。
+- src-tauri/backend/Cargo.toml：声明后台库、历史助手所需依赖。
+- src-tauri/backend/src/lib.rs：导出目录扫描和文件编辑功能。
+- src-tauri/backend/src/browse.rs：查找上级仓库并扫描子目录和 Git 标记。
+- src-tauri/backend/src/editor.rs：实现受限读取、文本与快照处理、安全替换及故障注入测试。
+- src-tauri/backend/src/bin/forkline-git-editor.rs：按 Git 重放列表匹配历史动作、写入说明并验证目标唯一性。
+- src-tauri/repo-reader/Cargo.toml：接入后台库。
+- src-tauri/repo-reader/src/lib.rs：注册文件与目录绑定模块。
+- src-tauri/repo-reader/src/files.rs：向预览版服务暴露目录、文件和 UTF-8 操作。
+- src-tauri/repo-reader/src/writes.rs：移除被独立助手取代的历史说明预排序逻辑。
+- src-tauri/build-preview.cjs：核实并组装独立历史编辑程序。
+- server.js：给文件编辑服务传入预览版原生模块。
+- server/repository-service.js：向目录和文件入口提供已加载的原生模块。
+- server/repository-browse-service.js：使用原生扫描结果并保留原有排序及显示上限。
+- server/file-editor-service.js：接入原生文件读写，保存前核验内容及旧编码可表示性。
+- server/git-history-service.js：通过临时计划文件调用 Rust 助手，冲突继续时使用 Git 内置空操作编辑器。
+- tests/git-api.test.js：新增链接工作树和中文目录用例，核对 GB18030 字节及 GBK 拒绝有损保存。
+- docs/Tauri桌面预览版.md：更新后台分工、整包升级、文件编辑和复测步骤。
+- dist/tauri-preview/Forkline-Preview/Forkline-Preview.exe：更新桌面入口。
+- dist/tauri-preview/Forkline-Preview/app/forkline-repo-reader.node：更新原生模块，SHA-256 887a13cd92128bfd3f3f2edfb5fa50deac02c0037dd741beb9a78faf3d17be67。
+- dist/tauri-preview/Forkline-Preview/app/forkline-git-editor.exe：加入历史编辑助手，SHA-256 d6852962534053b6cbc8eda1e3b88951aba6bd6be279455fdd491f0e95a2a3cb。
+- dist/tauri-preview/Forkline-Preview/app/server.js：同步编辑服务入口。
+- dist/tauri-preview/Forkline-Preview/app/server/repository-service.js：同步原生模块传递。
+- dist/tauri-preview/Forkline-Preview/app/server/repository-browse-service.js：同步目录浏览逻辑。
+- dist/tauri-preview/Forkline-Preview/app/server/file-editor-service.js：同步文件读写及编码保护。
+- dist/tauri-preview/Forkline-Preview/app/server/git-history-service.js：同步历史助手调用逻辑。
+- dist/tauri-preview/Forkline-Preview-windows-x64.zip：更新本地包，35352267 字节，SHA-256 db4b5591f1c2c072adae980c128e24dae58fba43a471257816d628ffe348133f。
+- progress.md：仅追加本轮记录。
+- 回滚点：C:\Users\Administrator\AppData\Local\Temp\forkline-tauri-20261230-d37323\stage4-E9qgwZ\before。退出预览版，将备份内 dist\tauri-preview\Forkline-Preview-windows-x64.zip 解压到新目录，运行其中的 Forkline-Preview.exe 即可使用第三阶段。源码逐项对照备份中的同名文件，只还原本轮差异，移出本轮新增的 src-tauri/backend/ 和 src-tauri/repo-reader/src/files.rs，保留已有修改与进度历史。
+
+## 2026-12-30 - Task: Forkline 第五阶段，桌面后台迁入 Rust 并交付独立 Windows 预览包
+
+### What was done
+- 桌面端内嵌原界面，窗口通过 Tauri 命令直接使用 Rust 仓库后台。运行时使用系统 Git 和 WebView2，浏览器继续使用独立 Web 版。
+- 将仓库读写、文件与历史编辑、恢复、分支和同步接到本地后台；保留 SSH 与 Git 凭据诊断、打开 Windows 凭据管理器的入口和 Git 任务的进度与取消。退出仅终止当前窗口管理的任务。
+- 将验证过的两文件便携包放回原预览路径，保留第四阶段完整目录及 ZIP。
+
+### Testing
+- Windows x64 按锁文件离线编译并打包成功；Rust 工作区 5/5，独立 Web 后台及 Git 回归 105/105，设置与本地化 11/11。git diff --check 通过。
+- 从最终 ZIP 解压启动 WebView2，在项目外临时副本中将 tests/git-api.test.js 的请求改经实际窗口 fetch 调用，保留原业务断言。37/37 通过，含中英文、快照、GBK/GB18030、逐行暂存、撤销恢复、隐藏子模块、冲突与历史编辑、安全强推及取消。仅 HTTP 绑定、跨站和静态缓存用例在 Web 服务实测。
+- 预占 15177 后启动并使用，测试监听器未收到请求，主进程无 TCP 监听，正常启动无 Node 子进程。中文路径仓库完成编辑、暂存、首次提交，磁盘及提交字节保留 UTF-8 BOM 和 CRLF，重复启动唤起已有窗口，重启恢复最近仓库。
+- 模拟抓取期间关闭窗口，实测 Git 及其辅助进程退出，无遗留锁；独立 Git 进程正常返回。失联模拟远端返回错误。同步只使用本机模拟远端，未连接真实托管平台、执行真实登录或打开系统凭据管理器。
+- 旧包与旧目录 153/153 文件一致，新包、测试解压目录和交付目录 2/2 文件 SHA-256 一致。
+
+### Notes
+- src-tauri/Cargo.toml：启用内嵌资源并直接链接 Rust 后台。
+- src-tauri/Cargo.lock：锁定桌面端及后台依赖，移除旧的 Node 原生扩展依赖。
+- src-tauri/tauri.conf.json：指定界面资源目录、桌面内容安全策略和应用窗口配置。
+- src-tauri/src/main.rs：从内嵌界面打开主窗口，校验命令来源，退出时回收本实例启动的任务。
+- src-tauri/desktop.js：将窗口内的业务请求转交给 Rust，保持前端响应格式、语言和预览样式。
+- src-tauri/build-preview.cjs：改为仅组装主程序和历史助手，参数改为可选的新输出目录。
+- src-tauri/preview.cjs：移除旧预览版 Node 服务启动入口。
+- src-tauri/backend/src/editor.rs：增加分块计算文件快照的入口，避免整块读入大文件。
+- src-tauri/repo-reader/Cargo.toml：将仓库模块改为 Rust 库，声明操作系统、序列化及 URL 解析依赖。
+- src-tauri/repo-reader/build.rs：构建时生成并嵌入示例仓库数据。
+- src-tauri/repo-reader/sample.cjs：从现有示例服务提取桌面演示数据。
+- src-tauri/repo-reader/src/lib.rs：接入窗口请求、当前仓库校验、操作互斥、日志和临时文件管理。
+- src-tauri/repo-reader/src/git.rs：用系统 Git 和独立 Windows 作业对象管理进程、超时、进度及取消，隐藏日志里的 URL 登录信息。
+- src-tauri/repo-reader/src/state.rs：生成分支、标签、工作区快照、提交图、工作树、子模块及分步刷新数据。
+- src-tauri/repo-reader/src/files.rs：处理目录浏览、历史和冲突版本对照、UTF-8 与 GBK/GB18030 读写。
+- src-tauri/repo-reader/src/worktree.rs：将索引和文件状态解析结果直接交给 Rust 后台。
+- src-tauri/repo-reader/src/branches.rs：让分支、远端及标签参数生成直接返回 Rust 结果。
+- src-tauri/repo-reader/src/writes.rs：将写入参数和保护检查转换为 Rust 接口，合并历史编辑的重复路径。
+- src-tauri/repo-reader/src/actions.rs：执行仓库初始化、克隆、暂存撤销、分支、储藏、冲突、工作树与子模块操作并校验快照。
+- src-tauri/repo-reader/src/patch.rs：按差异块和行重算补丁，保留换行及末行信息。
+- src-tauri/repo-reader/src/history.rs：处理提交详情、比较、逐行追踪、补丁导出及历史编辑。
+- src-tauri/repo-reader/src/recovery.rs：接入恢复点和引用日志，校验恢复与清理目标。
+- src-tauri/repo-reader/src/sync.rs：核对远端、上游、分支和标签状态并执行同步及安全强推。
+- src-tauri/repo-reader/src/auth.rs：按需检查 SSH 文件信息、代理和凭据工具，提供系统凭据管理器入口及合并请求链接。
+- src-tauri/repo-reader/tests/desktop.rs：新增临时仓库测试，覆盖过期内容、仓库切换、远端地址和日志脱敏。
+- server.js：将原响应翻译函数改为引用共享模块，保留独立 Web 服务入口。
+- server/response-locale.js：复用原响应翻译逻辑，供独立 Web 服务和桌面窗口调用。
+- public/js/panels/settings.js：根据桌面包类型显示手动升级说明。
+- public/js/i18n-catalog.js：补充预览版升级提示的英文翻译。
+- docs/Tauri桌面预览版.md：更新启动、升级、任务退出、构建、验证和回退方法。
+- progress.md：末尾追加本次实施、验证和回滚记录。
+- dist/tauri-preview/Forkline-Preview/Forkline-Preview.exe：交付内嵌界面与 Rust 后台的主程序。
+- dist/tauri-preview/Forkline-Preview/forkline-git-editor.exe：提供同版本历史编辑助手。
+- dist/tauri-preview/Forkline-Preview/app/：旧运行目录整体移入回退点，逐文件清单见第四阶段 ZIP 的 app/ 目录。
+- dist/tauri-preview/Forkline-Preview-windows-x64.zip：新版 3863131 字节，SHA-256 f9cc238ab5d66d40498c60d67fe77a42013520d37f5f5f4a82cb0520dd596182。
+- 回滚点：C:\Users\Administrator\AppData\Local\Temp\forkline-tauri-20261230-d37323\native-LV6nlD。退出新版，双击 previous-preview\Forkline-Preview\Forkline-Preview.exe 即可运行第四阶段；或将 before\dist\tauri-preview\Forkline-Preview-windows-x64.zip 解压到新目录。源码按 before 中的同名文件逐项对照，仅还原本轮差异，移出本轮新增模块和测试，保留原有改动及日志历史。回退程序不改变仓库内已执行的 Git 操作。
+
+## 2026-12-30 - Task: 修复 Rust 桌面版四项 Git 功能问题
+
+### What was done
+
+- 普通推送显式固定到当前分支已确认的 upstream 远端和远端分支，避免 branch.pushRemote 与 remote.*.push 配置把提交送到其他目标。
+- 丢弃全部前检查子模块提交、工作区和冲突状态，阻止独立子模块提交被父仓库操作覆盖。
+- 合并提交不再导出错误的单提交补丁，桌面版和 Web 版统一返回明确提示。
+- 历史查询在本地分支名与文件名冲突时优先使用 refs/heads/<branch>，修复普通、渐进式打开和 ref-state 历史读取。
+
+### Testing
+
+- Rust：cargo test --release --locked --workspace --manifest-path src-tauri/Cargo.toml --offline，5 项通过。
+- Web：node --test --test-concurrency=1 tests/git-api.test.js，41 项通过；node --check 和 git diff --check 通过。
+- 实际最终 Forkline-Preview.exe：pushRemote 覆盖、子模块独立提交丢弃、合并提交补丁、分支名与文件名冲突四项通过；15177 被占用时未被访问，未启动 Node 子进程或监听端口。
+- 最终 ZIP SHA-256：550680566812205A6DC7A9B56B0035660B44EF6535A287B83DDE5E85AD3F024C。
+
+### Notes
+
+- server/git-branch-service.js：普通 Web 推送固定 remote:branch 目标。
+- server/repository-history.js：拒绝合并提交补丁导出。
+- server/repository-state-service.js：历史查询优先解析本地分支完整引用。
+- src-tauri/repo-reader/src/branches.rs：Rust 推送参数固定 remote:branch 目标。
+- src-tauri/repo-reader/src/actions.rs：子模块保护改为检查初始化模块的实际状态。
+- src-tauri/repo-reader/src/history.rs：拒绝合并提交补丁并优先解析本地分支引用。
+- src-tauri/repo-reader/src/state.rs：提交图查询优先使用 refs/heads/<branch>。
+- tests/git-api.test.js：新增同名分支、合并补丁和独立子模块提交回归测试。
+- docs/Tauri桌面预览版.md：补充合并提交补丁导出限制。
+- dist/tauri-preview/Forkline-Preview/Forkline-Preview.exe 与 dist/tauri-preview/Forkline-Preview-windows-x64.zip：替换为本轮已验证的桌面交付包。
+- progress.md：追加本轮实施、验证和回滚记录。
+- 回滚点：C:\Users\Administrator\AppData\Local\Temp\forkline-tauri-20261230-d37323\rollback-dist-fix4\tauri-preview。恢复时关闭桌面程序，将该目录移回 dist/tauri-preview。
+## 2026-12-31 - Task: Forkline 最新前端回归测试与修复
+### What was done
+- 修复窄屏仓库切换弹层、无效仓库重试路径、历史引用徽标、侧栏工作分支提示和新前端文案的英文切换。
+- 用当前源码生成临时 Tauri Windows 包，并在真实 Chromium 页面中复测 Web 界面和桌面内嵌界面。
+
+### Testing
+- node --test --test-concurrency=1 tests/design-system.test.js tests/themes.test.js tests/layout-ui.test.js tests/workflow-ui.test.js tests/i18n.test.js：77/77 通过。
+- 扩展 UI/加载器/刷新/文件编辑回归：158/158 通过。
+- node --test --test-concurrency=1 tests/git-api.test.js（完整路径临时目录）：41/41 通过。
+- node --test --test-concurrency=1 tests/electron-shell.test.js：36/36 通过。
+- cargo test --release --locked --workspace --manifest-path src-tauri/Cargo.toml --offline：5/5 通过。
+- 真实 Chromium：650px 弹层按钮完全在视口内；无效路径保留；历史引用显示 HEAD / main / v1；英文界面显示英文仓库标题、主题名和工作分支；侧栏工作分支可见。
+- 当前源码生成的临时 Tauri 包完成四项 Git 专项和进程检查：推送目标、子模块丢弃保护、合并补丁拒绝、同名分支历史读取均通过；15177 占用时无请求、无 Node 子进程、无监听套接字；独立启动关闭检查返回码 0。
+- Chromium 性能套件唯一未通过项：大工作区冷 /api/worktree 为 1357.4ms，超过 350ms 预算；历史滚动、虚拟列表、资源加载和其他指标均通过。
+- node --check、git diff --check 通过。
+
+### Notes
+- public/js/features/repositories.js：新增弹层视口定位，并在打开失败后恢复用户输入路径。
+- public/js/app/events.js：窗口尺寸变化时重新定位仓库弹层。
+- public/js/features/history-list.js：修正 HEAD、Tag、stash 引用解析。
+- public/js/app/layout-utils.js、public/js/i18n.js、public/js/i18n-catalog.js：刷新主题本地化并补齐新界面英文文案。
+- public/styles.css：恢复侧栏工作分支卡片并调整布局行。
+- docs/WORKFLOW_IMPROVEMENTS.md：追加本轮前端回归修复与验证说明。
+- progress.md：追加本轮记录。
+- 当前 dist/tauri-preview 未替换；临时验证包位于 C:\\Users\\Administrator\\AppData\\Local\\Temp\\forkline-check-0hvAKc\\latest，ZIP SHA-256 为 6D5940BD0D463F7E9037393BE64937B6F69AFA68E267F2D0BE03FB0FA39C5D09。
+- 回滚方式：关闭运行中的 Forkline 后，仅反向应用本轮上述文件的局部改动，保留工作区其他未提交内容；不要执行整仓库 reset 或清理。
+
+
+## 2026-12-31 - Task: Forkline v1.0.0 Rust 桌面替换与前端统一发布准备
+### What was done
+- 将已验证的 Rust/Tauri 桌面包完整替换到 dist/tauri-preview，并保留替换前目录作为临时回滚点。
+- 将 package.json、package-lock.json 和三个 Rust crate 的版本统一从 0.4.24 升到 1.0.0；前端、服务端、Rust 源码、测试和文档纳入同一发布提交。
+- 新增 v1.0.0 发布说明，明确桌面端直接调用 Rust 后台、独立 Web 版继续保留，以及 Git 任务进度和取消行为。
+### Testing
+- 完整发布单元集（排除 browser-performance.test.js 和 electron-file-editor-performance.test.js）：451/451 通过；TEMP/TMP 固定为完整 Windows 路径，PowerShell 测试使用 PSExecutionPolicyPreference=Bypass。
+- 定向 Git API、Electron 壳和布局回归：132/132 通过；JavaScript 语法检查通过；git diff --cached --check 通过。
+- Rust 工作区此前已按 Cargo.lock 离线验证 5/5；本轮 shell 未提供 cargo 命令，因此未重复编译。Chromium 性能套件此前唯一未通过项仍是大工作区冷 /api/worktree 1357.4ms 高于 350ms 预算，其他指标通过。
+- 正式 Rust 预览目录校验：ZIP SHA-256 6D5940BD0D463F7E9037393BE64937B6F69AFA68E267F2D0BE03FB0FA39C5D09；主 EXE SHA-256 F123720F19EB0006FA7F454AC99E962F077CED6921353923F8478BAF0FA28456；历史编辑器 EXE SHA-256 8704990F5176ECEA8B85AC6F3B40DE33A1BB76D12EA3F6728400B5F3FE452FB6。
+### Notes
+- 回滚点：正式目录替换前的完整目录保存在 C:\Users\Administrator\AppData\Local\Temp\forkline-tauri-preview-before-release-20261231-124158；源码发布前基线为 0608fba。关闭预览版后可将该目录移回 dist\tauri-preview；已提交发布后在发布提交仍为 HEAD 时执行 git revert HEAD。
+- docs/RELEASE_v1.0.0.md：新增 v1.0.0 发布说明。
+- docs/Tauri桌面预览版.md：记录 Rust 桌面包的启动、构建和回退方法。
+- docs/WORKFLOW_IMPROVEMENTS.md：记录前端动线修复与真实页面回归。
+- package-lock.json：统一主版本号到 1.0.0。
+- package.json：统一主版本号到 1.0.0。
+- progress.md：追加本轮发布、验证与回滚记录。
+- public/commit-actions.css：纳入前端界面、交互、样式或本地化改动。
+- public/context-menu.css：纳入前端界面、交互、样式或本地化改动。
+- public/diff-workbench.css：纳入前端界面、交互、样式或本地化改动。
+- public/file-editor.css：纳入前端界面、交互、样式或本地化改动。
+- public/file-insights.css：纳入前端界面、交互、样式或本地化改动。
+- public/folder-command.css：纳入前端界面、交互、样式或本地化改动。
+- public/index.html：纳入前端界面、交互、样式或本地化改动。
+- public/js/app/events.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/app/layout-utils.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/core.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/branches.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/commit-actions-loader.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/commit-actions.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/diff-workbench-loader.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/diff-workbench.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/file-editor.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/file-tree.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/folder-command-implementation.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/git-actions.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/graph.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/history-list.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/recovery-undo.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/repositories.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/features/worktree-changes.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/i18n-catalog.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/i18n.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/panels/auth.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/panels/file-insights.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/panels/inspector-panel-loader.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/panels/inspector.js：纳入前端界面、交互、样式或本地化改动。
+- public/js/panels/settings.js：纳入前端界面、交互、样式或本地化改动。
+- public/logs.css：纳入前端界面、交互、样式或本地化改动。
+- public/repository-panels.css：纳入前端界面、交互、样式或本地化改动。
+- public/settings.css：纳入前端界面、交互、样式或本地化改动。
+- public/styles.css：纳入前端界面、交互、样式或本地化改动。
+- public/workspaces.css：纳入前端界面、交互、样式或本地化改动。
+- server/file-editor-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/git-branch-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/git-history-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/git-operations-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/git-recovery-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/git-worktree-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/repository-browse-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/repository-history.js：纳入 Web 服务与 Git 业务入口改动。
+- server/repository-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/repository-state-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/repository-worktree-service.js：纳入 Web 服务与 Git 业务入口改动。
+- server/response-locale.js：纳入 Web 服务与 Git 业务入口改动。
+- src-tauri/.gitignore：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/Cargo.lock：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/Cargo.toml：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/backend/Cargo.toml：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/backend/src/bin/forkline-git-editor.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/backend/src/browse.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/backend/src/editor.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/backend/src/lib.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/build-preview.cjs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/build.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/desktop.js：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/preview.css：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/Cargo.toml：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/build.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/sample.cjs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/actions.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/auth.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/branches.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/files.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/git.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/history.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/lib.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/patch.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/recovery.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/state.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/sync.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/worktree.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/src/writes.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/repo-reader/tests/desktop.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/src/main.rs：纳入 Rust/Tauri 桌面后台与工作区测试。
+- src-tauri/tauri.conf.json：纳入 Rust/Tauri 桌面后台与工作区测试。
+- tests/browser-performance.test.js：纳入对应回归测试或发布契约修正。
+- tests/electron-shell.test.js：纳入对应回归测试或发布契约修正。
+- tests/git-api.test.js：纳入对应回归测试或发布契约修正。
+- tests/installer-package.test.js：纳入对应回归测试或发布契约修正。
+- tests/layout-ui.test.js：纳入对应回归测试或发布契约修正。

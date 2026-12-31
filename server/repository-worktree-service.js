@@ -65,6 +65,7 @@ function createRepositoryWorktreeService(options) {
 
   const { readPullRequestLink } = authService;
 
+  const reader = options.reader;
   const readStatusFileSnapshot = options.statusFileSnapshot || statusFileSnapshot;
 
   const WORKTREE_WATCH_CACHE_LIMIT = 2;
@@ -530,9 +531,9 @@ function createRepositoryWorktreeService(options) {
     const paths = [...new Set(changedFiles.flatMap((file) => (
       file.indexStatus === "?" ? [] : [file.file, file.previousFile].filter(Boolean)
     )))];
-    const indexEntries = await readIndexSnapshotEntries(repoPath, paths);
+    const indexEntries = await readIndexSnapshotEntries(repoPath, paths, reader);
     const refreshedFiles = await mapWithConcurrency(changedFiles, WORKTREE_SNAPSHOT_CONCURRENCY, async (file) => {
-      const snapshot = await readStatusFileSnapshot(repoPath, file, indexEntries);
+      const snapshot = await readStatusFileSnapshot(repoPath, file, indexEntries, reader);
       return { ...file, snapshot };
     });
     const files = cachedFiles.slice();
@@ -545,14 +546,17 @@ function createRepositoryWorktreeService(options) {
     };
   }
 
-  async function readWorkingStatus(repoPath, statusOutput) {
-    const files = parseStatus(statusOutput);
+  // 界面读取传入原生模块；写操作的快照复核仍由原实现完成。
+  async function readWorkingStatus(repoPath, statusOutput, nativeReader) {
+    const files = nativeReader && statusOutput.includes("\0")
+      ? nativeReader.parseStatus(statusOutput)
+      : parseStatus(statusOutput);
     const paths = [...new Set(files.flatMap((file) => (
       file.indexStatus === "?" ? [] : [file.file, file.previousFile].filter(Boolean)
     )))];
-    const indexEntries = await readIndexSnapshotEntries(repoPath, paths);
+    const indexEntries = await readIndexSnapshotEntries(repoPath, paths, nativeReader);
     const enriched = await mapWithConcurrency(files, WORKTREE_SNAPSHOT_CONCURRENCY, async (file) => {
-      const snapshot = await readStatusFileSnapshot(repoPath, file, indexEntries);
+      const snapshot = await readStatusFileSnapshot(repoPath, file, indexEntries, nativeReader);
       return { ...file, snapshot };
     });
     return {
@@ -564,7 +568,7 @@ function createRepositoryWorktreeService(options) {
   async function readCachedWorkingStatus(repoPath, statusOutput, options = {}) {
     const forceScan = Boolean(options.forceScan);
     const watchState = ensureWorktreeWatcher(repoPath);
-    if (!watchState) return readWorkingStatus(repoPath, statusOutput);
+    if (!watchState) return readWorkingStatus(repoPath, statusOutput, reader);
 
     const cachedGeneration = watchState.generation;
     const cachedWorktree = watchState.readCache;
@@ -604,7 +608,7 @@ function createRepositoryWorktreeService(options) {
       && now() - scanCache.scannedAt <= WORKTREE_WATCH_RESCAN_MS;
     const working = canRefreshIncrementally
       ? await refreshCachedWorkingStatus(repoPath, scanCache.files, changedPaths)
-      : await readWorkingStatus(repoPath, statusOutput);
+      : await readWorkingStatus(repoPath, statusOutput, reader);
     if (
       worktreeWatchStates.get(watchState.key) === watchState
       && scanGeneration === watchState.generation
@@ -625,13 +629,14 @@ function createRepositoryWorktreeService(options) {
     return working;
   }
 
-  async function readIndexSnapshotEntries(repoPath, files) {
+  async function readIndexSnapshotEntries(repoPath, files, nativeReader) {
     const entries = new Map();
     if (!files.length) return entries;
     const batches = indexPathspecBatches(files);
     const outputs = await mapWithConcurrency(batches, INDEX_QUERY_CONCURRENCY, (batch) => (
       git(repoPath, ["ls-files", "-s", "-z", "--", ...batch], { maxBuffer: 1024 * 1024 * 8 }).catch(() => "")
     ));
+    if (nativeReader) return new Map(nativeReader.parseIndex(outputs));
     for (const output of outputs) {
       for (const record of String(output || "").split("\0").filter(Boolean)) {
         const tabIndex = record.indexOf("\t");
@@ -669,10 +674,10 @@ function createRepositoryWorktreeService(options) {
     return batches;
   }
 
-  async function statusFileSnapshot(repoPath, file, indexEntries) {
+  async function statusFileSnapshot(repoPath, file, indexEntries, nativeReader) {
     const [worktree, previousWorktree] = await Promise.all([
-      worktreeFileSnapshot(repoPath, file.file),
-      file.previousFile ? worktreeFileSnapshot(repoPath, file.previousFile) : "",
+      worktreeFileSnapshot(repoPath, file.file, nativeReader),
+      file.previousFile ? worktreeFileSnapshot(repoPath, file.previousFile, nativeReader) : "",
     ]);
     return sha256Json({
       file: file.file,
@@ -695,7 +700,7 @@ function createRepositoryWorktreeService(options) {
     return sha256Json(files.map((file) => `${file.file}\0${file.previousFile || ""}\0${file.snapshot || ""}`).sort());
   }
 
-  async function worktreeFileSnapshot(repoPath, file) {
+  async function worktreeFileSnapshot(repoPath, file, nativeReader) {
     const repoRoot = path.resolve(repoPath);
     const fullPath = path.resolve(repoRoot, normalizeRepoFile(file));
     if (!sameFsPath(repoRoot, fullPath) && !isPathInside(repoRoot, fullPath)) return "outside";
@@ -725,9 +730,9 @@ function createRepositoryWorktreeService(options) {
         worktreeFileSnapshotCache.set(cacheKey, cached);
         return cached.snapshot;
       }
-      const hash = crypto.createHash("sha256");
-      hash.update(content ?? await fs.promises.readFile(fullPath));
-      const snapshot = `file:${stat.size}:${hash.digest("hex")}`;
+      const bytes = content ?? await fs.promises.readFile(fullPath);
+      const digest = nativeReader ? nativeReader.contentHash(bytes) : crypto.createHash("sha256").update(bytes).digest();
+      const snapshot = `file:${stat.size}:${digest.toString("hex")}`;
       worktreeFileSnapshotCache.delete(cacheKey);
       worktreeFileSnapshotCache.set(cacheKey, { fingerprint, snapshot });
       while (worktreeFileSnapshotCache.size > WORKTREE_SNAPSHOT_CACHE_LIMIT) {
@@ -879,6 +884,7 @@ function createRepositoryWorktreeService(options) {
   }
 
   function parseLog(output) {
+    if (reader) return reader.parseLog(output, laneColors);
     const commits = [];
     for (const line of output.split(/\r?\n/)) {
       if (!line.includes(GIT_LOG_FIELD_SEPARATOR)) continue;

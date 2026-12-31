@@ -155,14 +155,17 @@ function branchButton(branch, index, active, options = {}) {
     showBranchContextMenuLazy(event, branch, options).catch((error) => toast(error.message));
   });
   const button = document.createElement("button");
-  button.className = `nav-item ${active ? "active" : ""} ${options.current ? "current-branch" : ""}`;
+  button.className = `nav-item ${active ? "active" : ""} ${options.current ? "current-branch" : ""} ${options.remote ? "is-remote" : "is-local"}`;
   button.type = "button";
   button.title = branchTrackingTitle(branch, options);
-  button.innerHTML = `<span class="branch-dot" style="--branch:${laneColor(index)}"></span><span class="branch-copy"><span class="branch-name">${escapeHtml(branch)}</span>${branchTrackingHtml(options)}</span>`;
+  const iconId = options.remote ? "#ic-remote" : "#ic-branch";
+  button.innerHTML = `<span class="branch-glyph" style="--branch:${laneColor(index)}" aria-hidden="true"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="${iconId}"></use></svg></span><span class="branch-copy"><span class="branch-name">${escapeHtml(branch)}</span>${branchTrackingHtml(options)}</span>`;
   button.addEventListener("click", () => selectRef(branch));
+  let checkoutActionButton = null;
   row.appendChild(button);
   if (options.checkout) {
     const checkout = document.createElement("button");
+    checkoutActionButton = checkout;
     const blocked = options.occupied && !options.current;
     const canPrune = blocked && options.prunable;
     checkout.className = "branch-checkout";
@@ -184,10 +187,17 @@ function branchButton(branch, index, active, options = {}) {
         checkoutBranch(branch, checkout);
       });
     }
+    button.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      if (options.current) return;
+      if (canPrune) cleanupStaleWorktree(branch, checkoutActionButton, options);
+      else if (!blocked) checkoutBranch(branch, checkoutActionButton);
+    });
     row.appendChild(checkout);
   }
   if (options.remoteCheckout) {
     const checkout = document.createElement("button");
+    checkoutActionButton = checkout;
     const localBranch = remoteCheckoutBranch(branch);
     checkout.className = "branch-checkout remote";
     checkout.type = "button";
@@ -201,6 +211,10 @@ function branchButton(branch, index, active, options = {}) {
     checkout.addEventListener("click", (event) => {
       event.stopPropagation();
       checkoutRemoteBranch(branch, checkout);
+    });
+    button.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      if (!checkout.disabled) checkoutRemoteBranch(branch, checkoutActionButton);
     });
     row.appendChild(checkout);
   }
@@ -401,6 +415,7 @@ async function cleanupStaleWorktree(branch, button, options = {}) {
 
 function openBranchModal() {
   if (!state.data) return;
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.branchModal)) return;
   const commit = commitRecordForSha(state.selectedSha);
   state.branchModalMode = "create";
   state.branchRenameOld = "";
@@ -421,12 +436,14 @@ function openBranchModal() {
     : t("从当前 HEAD 创建分支。");
   els.branchModal.classList.add("show");
   els.branchModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.branchNameInput.focus(), 0);
 }
 
 function openBranchModalFromRef(ref, label = "分支") {
   if (!state.data || !ref) return;
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.branchModal)) return;
   state.branchModalMode = "create";
   state.branchRenameOld = "";
   state.branchStartSha = ref;
@@ -441,12 +458,14 @@ function openBranchModalFromRef(ref, label = "分支") {
   els.branchStartText.textContent = t("从{label} {ref} 的最新提交创建分支。", { label: t(label), ref });
   els.branchModal.classList.add("show");
   els.branchModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => els.branchNameInput.focus(), 0);
 }
 
 function openRenameBranchModal(branch) {
   if (!state.data || !branch) return;
+  if (typeof prepareExclusiveModal === "function" && !prepareExclusiveModal(els.branchModal)) return;
   state.branchModalMode = "rename";
   state.branchRenameOld = branch;
   state.branchStartSha = "";
@@ -460,7 +479,8 @@ function openRenameBranchModal(branch) {
   els.branchSubmit.textContent = t("重命名");
   els.branchModal.classList.add("show");
   els.branchModal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.add("modal-open");
   setTimeout(() => {
     els.branchNameInput.focus();
     els.branchNameInput.select();
@@ -470,7 +490,8 @@ function openRenameBranchModal(branch) {
 function closeBranchModal() {
   els.branchModal.classList.remove("show");
   els.branchModal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("modal-open");
+  if (typeof syncModalBodyState === "function") syncModalBodyState();
+  else document.body.classList.remove("modal-open");
   state.branchStartSha = "";
   state.branchRenameOld = "";
   state.branchModalMode = "create";

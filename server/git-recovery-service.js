@@ -3,6 +3,7 @@
 
 
 function createGitRecoveryService(options) {
+  const { writer } = options;
 
   const {
 
@@ -61,9 +62,11 @@ function createGitRecoveryService(options) {
     const sha = (await git(currentRepo, ["rev-parse", "--verify", `${targetRef}^{commit}`])).trim();
     const short = (await git(currentRepo, ["rev-parse", "--short", sha])).trim();
     const timestamp = recoveryTimestamp();
-    const baseRef = `${RECOVERY_REF_PREFIX}/${timestamp}/${recoverySlug(branchOverride || branch, "HEAD")}/${recoverySlug(actionKey, "operation")}`;
+    const baseRef = writer ? "" : `${RECOVERY_REF_PREFIX}/${timestamp}/${recoverySlug(branchOverride || branch, "HEAD")}/${recoverySlug(actionKey, "operation")}`;
     for (let attempt = 0; attempt < 50; attempt += 1) {
-      const ref = attempt ? `${baseRef}-${attempt + 1}` : baseRef;
+      const ref = writer
+        ? writer.recoveryRef(RECOVERY_REF_PREFIX, timestamp, branchOverride || branch, actionKey, attempt)
+        : (attempt ? `${baseRef}-${attempt + 1}` : baseRef);
       await git(currentRepo, ["check-ref-format", ref], { timeout: 60000 });
       try {
         await git(currentRepo, ["update-ref", ref, sha, ZERO_OID], { timeout: 60000 });
@@ -99,7 +102,7 @@ function createGitRecoveryService(options) {
     const target = (await git(currentRepo, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
     const hasCurrentHead = await hasHeadCommit(currentRepo);
     const before = hasCurrentHead ? await createRecoveryPoint("restore-recovery") : null;
-    await git(currentRepo, ["reset", "--hard", target], { timeout: 120000 });
+    await git(currentRepo, writer ? writer.resetArgs("hard", target) : ["reset", "--hard", target], { timeout: 120000 });
     const short = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
     const output = [`已恢复到 ${short}`];
     if (!hasCurrentHead) output.push("当前分支原本还没有提交，无法创建恢复前恢复点。");
@@ -122,7 +125,7 @@ function createGitRecoveryService(options) {
     await ensureCleanWorktree("恢复到引用日志记录前，请先提交、储藏或还原当前工作区改动。");
     await ensureNoDirtySubmodulesForDiscard("恢复引用日志记录");
     const before = await createRecoveryPoint("restore-reflog");
-    await git(currentRepo, ["reset", "--hard", entry.sha], { timeout: 120000 });
+    await git(currentRepo, writer ? writer.resetArgs("hard", entry.sha) : ["reset", "--hard", entry.sha], { timeout: 120000 });
     const short = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
     return appendRecoveryLine({ ok: true, output: `已恢复到引用日志 ${entry.selector}：${short}` }, before);
   }

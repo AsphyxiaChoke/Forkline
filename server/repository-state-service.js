@@ -10,6 +10,7 @@ function createRepositoryStateService(options) {
     getCurrentRepo,
     submoduleService,
     worktreeService,
+    reader,
     readBranchDisplayName,
     parseRemoteNames,
     parseRemoteDetails,
@@ -393,6 +394,17 @@ function createRepositoryStateService(options) {
     return { branches, remotes };
   }
 
+  async function resolveHistoryRef(repoPath, selectedRef) {
+    const ref = String(selectedRef || "").trim();
+    if (!ref) return ref;
+    const localBranch = await git(repoPath, [
+      "show-ref",
+      "--verify",
+      `refs/heads/${ref}`,
+    ]).then(() => true).catch(() => false);
+    return localBranch ? `refs/heads/${ref}` : ref;
+  }
+
   async function readState(ref = "", rawHistoryLimit = DEFAULT_HISTORY_LIMIT, options = {}) {
     const historyLimit = normalizeHistoryLimit(rawHistoryLimit);
     if (!currentRepo) {
@@ -402,6 +414,7 @@ function createRepositoryStateService(options) {
     }
     const repoPath = currentRepo;
     const selectedRef = String(ref || "").trim();
+    const historyRef = await resolveHistoryRef(repoPath, selectedRef);
     const includeDeferredDetails = options.details !== "core";
     const hasSubmoduleConfig = includeDeferredDetails && repoHasSubmoduleConfig(repoPath);
     const [branch, headShaOutput, branchRefOutput, mergedBranchOutput, remoteOutput, remoteVerboseOutput, tagOutput, worktreeOutput, submoduleConfigOutput, submoduleStatusOutput, statusOutput, stashOutput, recoveryOutput, logOutput] = await Promise.all([
@@ -421,7 +434,7 @@ function createRepositoryStateService(options) {
       }).catch(() => ""),
       includeDeferredDetails ? git(repoPath, ["stash", "list", "--format=%gd%x00%H%x00%gs%x00%cr"]).catch(() => "") : "",
       includeDeferredDetails ? git(repoPath, ["for-each-ref", RECOVERY_REF_PREFIX, "--sort=-refname", "--format=%(refname)\t%(objectname)\t%(objectname:short)\t%(subject)"]).catch(() => "") : "",
-      git(repoPath, logArgs(selectedRef, historyLimit)).catch(() => ""),
+      git(repoPath, logArgs(historyRef, historyLimit)).catch(() => ""),
     ]);
 
     const { branchOutput, trackingOutput, branchMetaOutput, remoteMetaOutput } = splitRepositoryRefDetails(branchRefOutput);
@@ -465,7 +478,7 @@ function createRepositoryStateService(options) {
     const [worktrees, submodules, working, sync] = await Promise.all([
       includeDeferredDetails ? enrichWorktreeList(worktreeRows, { repoPath, statusOutput }) : [],
       includeDeferredDetails ? enrichSubmodules(parseSubmodules(submoduleConfigOutput, submoduleStatusOutput), repoPath) : [],
-      readWorkingStatus(repoPath, statusOutput),
+      readWorkingStatus(repoPath, statusOutput, reader),
       readCurrentSyncDetails(repoPath, syncOptions),
     ]);
     const commitPage = historyPage(parseLog(logOutput), historyLimit);
@@ -553,6 +566,7 @@ function createRepositoryStateService(options) {
   }
 
   function splitRepositoryRefDetails(output) {
+    if (reader) return reader.splitRepositoryRefDetails(output);
     const branchRefLines = [];
     const trackingLines = [];
     const branchMetaLines = [];
@@ -693,9 +707,10 @@ function createRepositoryStateService(options) {
     const repoPath = currentRepo;
     const currentBranch = String(await readBranchDisplayName(repoPath).catch(() => "")).trim();
     const selectedRef = currentBranch && currentBranch !== "detached HEAD" ? currentBranch : "";
+    const historyRef = await resolveHistoryRef(repoPath, selectedRef);
     const [syncState, logOutput] = await Promise.all([
       readSyncState({ includeBranches: true, branch: currentBranch }),
-      git(repoPath, logArgs(selectedRef, historyLimit)).catch(() => ""),
+      git(repoPath, logArgs(historyRef, historyLimit)).catch(() => ""),
     ]);
     const commitPage = historyPage(parseLog(logOutput), historyLimit);
     return {
@@ -810,10 +825,11 @@ function createRepositoryStateService(options) {
     }
     const repoPath = currentRepo;
     const selectedRef = String(ref || "").trim();
+    const historyRef = await resolveHistoryRef(repoPath, selectedRef);
     const [branch, headShaOutput, logOutput] = await Promise.all([
       readBranchDisplayName(repoPath),
       git(repoPath, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
-      git(repoPath, logArgs(selectedRef, historyLimit)).catch(() => ""),
+      git(repoPath, logArgs(historyRef, historyLimit)).catch(() => ""),
     ]);
     const commitPage = historyPage(parseLog(logOutput), historyLimit);
     return {
@@ -871,6 +887,7 @@ function createRepositoryStateService(options) {
   function logArgs(ref, limit = DEFAULT_HISTORY_LIMIT) {
     const selectedRef = String(ref || "").trim();
     const historyLimit = normalizeHistoryLimit(limit);
+    if (reader) return reader.logArgs(selectedRef, historyLimit, REF_COMMIT_LOG_FORMAT);
     const args = [
       "log",
       "--graph",

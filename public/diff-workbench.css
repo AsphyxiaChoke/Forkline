@@ -26,20 +26,18 @@
   gap: 12px;
   box-sizing: border-box;
   width: min(100%, calc(100vw - 64px));
-  min-height: 38px;
-  height: 38px;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--line-strong);
-  border-left: 3px solid var(--blue);
-  background: color-mix(in srgb, var(--surface) 92%, var(--field));
+  min-height: 36px;
+  height: 36px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 12px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
 }
 
-.work-diff-feedback.success {
-  border-left-color: var(--teal);
+.work-diff-feedback.success .work-diff-feedback-state {
+  color: var(--teal);
 }
 
 .work-diff-feedback-copy {
@@ -70,7 +68,7 @@
 .work-diff-feedback-state {
   flex: 0 0 auto;
   color: var(--muted);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .side-diff.has-work-feedback .diff-line-toolbar {
@@ -98,7 +96,7 @@
   color: var(--muted);
   font-family: var(--font-ui);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .diff-line-toolbar .mini-btn {
@@ -122,7 +120,7 @@
 }
 
 .side-row.diff-line-selectable:hover .side-cell code {
-  box-shadow: inset 0 0 0 1px rgba(92, 169, 255, 0.28);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 28%, transparent);
 }
 
 .side-row.diff-line-selectable.selected .side-cell code {
@@ -130,11 +128,11 @@
 }
 
 .side-row.diff-line-selectable.selected .side-cell.add code {
-  background: rgba(92, 169, 255, 0.22);
+  background: color-mix(in srgb, var(--blue) 22%, transparent);
 }
 
 .side-row.diff-line-selectable.selected .side-cell.del code {
-  background: rgba(255, 107, 116, 0.2);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 .side-row.meta.work-diff-target .side-meta {
@@ -182,8 +180,8 @@
   position: fixed;
   inset: 0;
   display: none;
-  grid-template-rows: 64px minmax(0, 1fr);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 92%, var(--surface)), var(--bg));
+  grid-template-rows: 50px minmax(0, 1fr);
+  background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
   z-index: 70;
@@ -197,18 +195,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
-  padding: 0 18px 0 20px;
-  border-bottom: 1px solid var(--line-strong);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--topbar) 82%, var(--panel-2)), var(--topbar));
-  box-shadow: var(--shadow-panel), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--topbar);
 }
 
 .diff-modal-head > div {
   min-width: 0;
-  padding-left: 12px;
-  border-left: 4px solid var(--teal);
 }
 
 .diff-modal-head strong,
@@ -220,28 +215,29 @@
 }
 
 .diff-modal-head strong {
-  font-size: 15px;
-  font-weight: 950;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .diff-modal-head span {
-  margin-top: 3px;
+  margin-top: 2px;
   color: var(--muted);
+  font-family: var(--font-code);
   font-size: 12px;
 }
 
 .diff-modal-head .icon-btn {
-  min-width: 68px;
-  border-color: var(--line-soft);
-  background: color-mix(in srgb, var(--field) 88%, var(--panel-2));
+  min-width: 60px;
+  border-color: var(--line);
+  background: var(--panel-2);
 }
 
 .diff-modal-body {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 94%, var(--surface)), var(--bg));
+  padding: 12px;
+  background: var(--bg);
   overscroll-behavior: contain;
   scrollbar-color: var(--scroll) transparent;
   scrollbar-width: thin;
@@ -252,8 +248,8 @@
   min-width: 1040px;
   width: max(1040px, 100%, calc(var(--diff-old-width) + var(--diff-new-width)));
   overflow: visible;
-  border-color: var(--line-strong);
-  background: color-mix(in srgb, var(--field) 94%, var(--surface));
+  border-color: var(--line);
+  background: var(--field);
   font-family: var(--font-code);
   box-shadow: none;
 }
@@ -262,52 +258,50 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  min-height: 38px;
-  padding: 7px 12px;
-  border-bottom-color: var(--line-strong);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 88%, var(--field)), var(--surface));
+  min-height: 36px;
+  padding: 6px 12px;
+  border-bottom-color: var(--line);
+  background: var(--surface);
   font-family: var(--font-ui);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
 }
 
 .diff-modal-body .diff-line-toolbar + .side-diff-head {
-  top: 38px;
+  top: 36px;
 }
 
 .diff-modal-body .side-diff-head {
   top: 0;
   z-index: 2;
-  border-bottom-color: var(--line-strong);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 86%, var(--panel-2)), var(--surface));
+  border-bottom-color: var(--line);
+  background: var(--panel);
   font-family: var(--font-ui);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.14);
 }
 
 .diff-modal-body .side-diff-head span {
-  padding: 9px 12px;
-  color: var(--text);
+  padding: 7px 12px;
+  color: var(--muted);
 }
 
 .diff-modal-body .side-cell {
   grid-template-columns: 62px minmax(0, 1fr);
-  min-height: 27px;
+  min-height: 24px;
 }
 
 .diff-modal-body .side-cell .ln,
 .diff-modal-body .side-cell code {
-  padding-top: 5px;
-  padding-bottom: 5px;
+  padding-top: 3px;
+  padding-bottom: 3px;
   font-family: var(--font-code);
-  line-height: 1.42;
+  line-height: 1.45;
 }
 
 .diff-modal-body .side-cell .ln {
-  background: color-mix(in srgb, var(--field) 88%, var(--surface));
+  background: var(--surface);
   border-right: 1px solid var(--line-soft);
 }
 
 .diff-modal-body .side-row:hover .side-cell code {
-  background-image: linear-gradient(90deg, rgba(var(--blue-rgb), 0.06), transparent);
+  background-color: color-mix(in srgb, var(--row-hover) 55%, transparent);
 }
 
 .diff-modal-body .side-row.meta {
@@ -329,7 +323,7 @@
 .diff-modal-body .diff-empty {
   min-height: calc(100vh - 128px);
   border: 1px dashed var(--line-soft);
-  border-radius: 8px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--field) 90%, var(--surface));
 }
 

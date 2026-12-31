@@ -2,11 +2,13 @@
 
 
 
+const path = require("path");
 const { removeQuietly, writeTempFile } = require("./temp-files");
 
 
 
 function createGitHistoryService(options) {
+  const { writer } = options;
 
   const {
 
@@ -331,6 +333,55 @@ function createGitHistoryService(options) {
     };
   }
 
+  async function runHistoryRebase(args, timeout, actions, messageFile = "", queueMessages) {
+    if (writer) {
+      const plan = writeTempFile("forkline-history-", JSON.stringify(actions), ".json");
+      try {
+        // 文件路径通过环境变量交给 Git，提交文本只作为数据传递。
+        const editor = '"$FORKLINE_GIT_EDITOR"';
+        return await git(currentRepo, args, {
+          timeout,
+          env: {
+            FORKLINE_GIT_EDITOR: path.join(__dirname, "..", "forkline-git-editor.exe").replaceAll("\\", "/"),
+            FORKLINE_EDIT_PLAN: plan,
+            GIT_SEQUENCE_EDITOR: editor + " sequence",
+            GIT_EDITOR: actions.some((item) => item.mode === "reword") ? editor + " message" : ":",
+          },
+        });
+      } finally {
+        removeQuietly(plan);
+      }
+    }
+
+    const sequence = queueMessages
+      ? sequenceEditorQueueScript(actions)
+      : sequenceEditorScript(actions[0].sha, actions[0].mode);
+    const sequenceFile = writeTempFile("forkline-sequence-", sequence, ".cjs");
+    let editorFile = "";
+    let stateFile = "";
+    try {
+      if (messageFile) {
+        editorFile = writeTempFile("forkline-message-editor-", messageEditorScript(messageFile), ".cjs");
+      } else if (queueMessages?.length) {
+        stateFile = writeTempFile("forkline-history-queue-editor-state-", "0\n");
+        editorFile = writeTempFile("forkline-history-queue-message-editor-", messageEditorQueueScript(queueMessages, stateFile), ".cjs");
+      } else {
+        editorFile = writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
+      }
+      return await git(currentRepo, args, {
+        timeout,
+        env: {
+          GIT_SEQUENCE_EDITOR: `"${process.execPath}" "${sequenceFile}"`,
+          GIT_EDITOR: `"${process.execPath}" "${editorFile}"`,
+        },
+      });
+    } finally {
+      removeQuietly(sequenceFile);
+      if (editorFile) removeQuietly(editorFile);
+      if (stateFile) removeQuietly(stateFile);
+    }
+  }
+
   async function rewordCommit(body) {
     const sha = normalizeSha(body.sha);
     const { summary, body: detail } = normalizeCommitMessageInput(body.summary, body.body);
@@ -352,21 +403,10 @@ function createGitHistoryService(options) {
       if ((await git(currentRepo, ["rev-parse", "HEAD"])).trim() === target) {
         await git(currentRepo, ["commit", "--amend", "-F", messageFile], { timeout: 120000 });
       } else {
-        const editorFile = writeTempFile("forkline-sequence-", sequenceEditorScript(target), ".cjs");
-        const messageEditorFile = writeTempFile("forkline-message-editor-", messageEditorScript(messageFile), ".cjs");
-        try {
-          const args = parents.length ? ["rebase", "-i", `${target}^`] : ["rebase", "-i", "--root"];
-          await git(currentRepo, args, {
-            timeout: 180000,
-            env: {
-              GIT_SEQUENCE_EDITOR: `"${process.execPath}" "${editorFile}"`,
-              GIT_EDITOR: `"${process.execPath}" "${messageEditorFile}"`,
-            },
-          });
-        } finally {
-          removeQuietly(editorFile);
-          removeQuietly(messageEditorFile);
-        }
+        const args = writer
+          ? writer.rewriteArgs(target, parents.length > 0)
+          : ["rebase", "-i", parents.length ? `${target}^` : "--root"];
+        await runHistoryRebase(args, 180000, [{ sha: target, mode: "reword", summary, body: detail }], messageFile);
       }
     } catch (error) {
       await git(currentRepo, ["rebase", "--abort"], { timeout: 60000 }).catch(() => "");
@@ -375,6 +415,15 @@ function createGitHistoryService(options) {
       removeQuietly(messageFile);
     }
     return appendRecoveryLine({ ok: true, output: "提交信息已修改，历史 SHA 已重写" }, recovery);
+  }
+
+  function rewriteBase(mode, target, parents) {
+    if (writer) return writer.rewriteBase(mode, target, parents);
+    if (parents.length > 1) throw new Error("暂不支持对 merge 提交执行压缩、修补或丢弃");
+    if ((mode === "squash" || mode === "fixup") && parents.length === 0) {
+      throw new Error("根提交没有父提交，不能压缩或修补进父提交");
+    }
+    return mode === "drop" ? target : parents[0];
   }
 
   async function rewriteHistoryCommit(body) {
@@ -387,27 +436,16 @@ function createGitHistoryService(options) {
     const currentBranch = await currentLocalBranchForRewrite();
     await ensureCommitInCurrentHistory(target);
     const parents = await commitParents(target);
-    if (parents.length > 1) throw new Error("暂不支持对 merge 提交执行压缩、修补或丢弃");
-    if ((mode === "squash" || mode === "fixup") && parents.length === 0) {
-      throw new Error("根提交没有父提交，不能压缩或修补进父提交");
-    }
-
-    const base = mode === "drop" ? target : parents[0];
+    const base = rewriteBase(mode, target, parents);
     const baseParents = base ? await commitParents(base) : [];
-    const rebaseArgs = baseParents.length ? ["rebase", "-i", `${base}^`] : ["rebase", "-i", "--root"];
+    const rebaseArgs = writer
+      ? writer.rewriteArgs(base, baseParents.length > 0)
+      : ["rebase", "-i", baseParents.length ? `${base}^` : "--root"];
     await ensureLinearRewriteRange(baseParents.length ? `${base}^` : "--root", mode);
 
-    const sequenceFile = writeTempFile("forkline-history-sequence-", sequenceEditorScript(target, mode), ".cjs");
-    const editorFile = writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
     const recovery = await createRecoveryPoint(`history-${mode}`);
     try {
-      const output = await git(currentRepo, rebaseArgs, {
-        timeout: 180000,
-        env: {
-          GIT_SEQUENCE_EDITOR: `"${process.execPath}" "${sequenceFile}"`,
-          GIT_EDITOR: `"${process.execPath}" "${editorFile}"`,
-        },
-      });
+      const output = await runHistoryRebase(rebaseArgs, 180000, [{ sha: target, mode }]);
       const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
       return appendRecoveryLine(commandResultWithSummary(`${historyRewriteResultLabel(mode)} ${target.slice(0, 7)}，当前分支 ${currentBranch} 的 HEAD 为 ${newHead}`, output), recovery);
     } catch (error) {
@@ -415,9 +453,6 @@ function createGitHistoryService(options) {
         await git(currentRepo, ["rebase", "--abort"], { timeout: 60000 }).catch(() => "");
       }
       throw error;
-    } finally {
-      removeQuietly(sequenceFile);
-      removeQuietly(editorFile);
     }
   }
 
@@ -428,27 +463,19 @@ function createGitHistoryService(options) {
     }
     const currentBranch = preview.branch || (await currentLocalBranchForRewrite());
     const actions = (preview.actions || []).map((item) => ({ sha: item.target.sha, mode: item.mode, summary: item.summary || "", body: item.body || "" }));
-    const actionBySha = new Map(actions.map((item) => [item.sha, item]));
-    const affected = await readRewriteRangeCommits(preview.upstream || "--root").catch(() => []);
-    const rewordMessages = affected
-      .map((commit) => actionBySha.get(commit.sha))
-      .filter((item) => item?.mode === "reword")
-      .map((item) => `${item.summary}${item.body ? `\n\n${item.body}` : ""}\n`);
+    let rewordMessages;
+    if (!writer) {
+      const affected = await readRewriteRangeCommits(preview.upstream || "--root").catch(() => []);
+      const actionBySha = new Map(actions.map((item) => [item.sha, item]));
+      rewordMessages = affected
+        .map((commit) => actionBySha.get(commit.sha))
+        .filter((item) => item?.mode === "reword")
+        .map((item) => `${item.summary}${item.body ? `\n\n${item.body}` : ""}\n`);
+    }
     const rebaseArgs = preview.upstream === "--root" ? ["rebase", "-i", "--root"] : ["rebase", "-i", preview.upstream];
-    const sequenceFile = writeTempFile("forkline-history-queue-", sequenceEditorQueueScript(actions), ".cjs");
-    const editorStateFile = rewordMessages.length ? writeTempFile("forkline-history-queue-editor-state-", "0\n") : "";
-    const editorFile = rewordMessages.length
-      ? writeTempFile("forkline-history-queue-message-editor-", messageEditorQueueScript(rewordMessages, editorStateFile), ".cjs")
-      : writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
     const recovery = await createRecoveryPoint("history-queue");
     try {
-      const output = await git(currentRepo, rebaseArgs, {
-        timeout: 240000,
-        env: {
-          GIT_SEQUENCE_EDITOR: `"${process.execPath}" "${sequenceFile}"`,
-          GIT_EDITOR: `"${process.execPath}" "${editorFile}"`,
-        },
-      });
+      const output = await runHistoryRebase(rebaseArgs, 240000, actions, "", rewordMessages);
       const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
       return appendRecoveryLine(commandResultWithSummary(`已执行历史编辑队列 ${actions.length} 项，当前分支 ${currentBranch} 的 HEAD 为 ${newHead}`, output), recovery);
     } catch (error) {
@@ -456,22 +483,23 @@ function createGitHistoryService(options) {
         await git(currentRepo, ["rebase", "--abort"], { timeout: 60000 }).catch(() => "");
       }
       throw error;
-    } finally {
-      removeQuietly(sequenceFile);
-      removeQuietly(editorFile);
-      if (editorStateFile) removeQuietly(editorStateFile);
     }
+  }
+
+  function replayArgs(revert, target, parentLine, mainline) {
+    if (writer) return writer.replayArgs(revert, target, parentLine, Number.parseInt(String(mainline || ""), 10));
+    const parents = parentLine.split(/\s+/).slice(1);
+    const args = [revert ? "revert" : "cherry-pick"];
+    if (parents.length > 1) args.push("-m", String(normalizeMainline(mainline, parents.length)));
+    if (revert) args.push("--no-edit");
+    args.push(target);
+    return args;
   }
 
   async function revertCommit(body) {
     const target = await resolveCommit(body.sha);
     const parentLine = (await git(currentRepo, ["rev-list", "--parents", "-n", "1", target])).trim();
-    const parents = parentLine.split(/\s+/).slice(1);
-    const args = ["revert"];
-    if (parents.length > 1) {
-      args.push("-m", String(normalizeMainline(body.mainline, parents.length)));
-    }
-    args.push("--no-edit", target);
+    const args = replayArgs(true, target, parentLine, body.mainline);
     await git(currentRepo, args, { timeout: 120000 });
     const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
     return { ok: true, output: `已还原提交 ${target.slice(0, 7)}，新建反向提交 ${newHead}` };
@@ -480,12 +508,7 @@ function createGitHistoryService(options) {
   async function cherryPickCommit(body) {
     const target = await resolveCommit(body.sha);
     const parentLine = (await git(currentRepo, ["rev-list", "--parents", "-n", "1", target])).trim();
-    const parents = parentLine.split(/\s+/).slice(1);
-    const args = ["cherry-pick"];
-    if (parents.length > 1) {
-      args.push("-m", String(normalizeMainline(body.mainline, parents.length)));
-    }
-    args.push(target);
+    const args = replayArgs(false, target, parentLine, body.mainline);
     await git(currentRepo, args, { timeout: 120000 });
     const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
     return { ok: true, output: `已挑选提交 ${target.slice(0, 7)}，当前分支新建提交 ${newHead}` };
@@ -494,7 +517,7 @@ function createGitHistoryService(options) {
   async function resetToCommit(body) {
     const target = await resolveCommit(body.sha);
     const mode = normalizeResetMode(body.mode);
-    const args = mode === "mixed" ? ["reset", target] : ["reset", `--${mode}`, target];
+    const args = writer ? writer.resetArgs(mode, target) : (mode === "mixed" ? ["reset", target] : ["reset", `--${mode}`, target]);
     if (mode === "hard") await ensureNoDirtySubmodulesForDiscard("执行硬重置");
     const hasCurrentHead = await hasHeadCommit(currentRepo);
     const recovery = hasCurrentHead ? await createRecoveryPoint(`reset-${mode}`) : null;
@@ -504,102 +527,77 @@ function createGitHistoryService(options) {
     return appendRecoveryLine({ ok: true, output: output.join("\n") }, recovery);
   }
 
-  async function continueRevert() {
+  async function continueWithEditor(args) {
+    const editorFile = writer ? "" : writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
+    try {
+      const editor = writer ? ":" : `"${process.execPath}" "${editorFile}"`;
+      await git(currentRepo, args, { timeout: 120000, env: { GIT_EDITOR: editor } });
+      return (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
+    } finally {
+      if (editorFile) removeQuietly(editorFile);
+    }
+  }
+
+  async function continueRevert(args = ["revert", "--continue"]) {
     const operation = detectRepoOperation(currentRepo);
     if (operation?.type !== "revert") {
       return { ok: true, output: "当前没有正在进行的还原，工作区已经干净。" };
     }
-    const editorFile = writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
-    try {
-      await git(currentRepo, ["revert", "--continue"], {
-        timeout: 120000,
-        env: { GIT_EDITOR: `"${process.execPath}" "${editorFile}"` },
-      });
-      const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
-      return { ok: true, output: `已继续还原并创建反向提交 ${newHead}` };
-    } finally {
-      removeQuietly(editorFile);
-    }
+    const newHead = await continueWithEditor(args);
+    return { ok: true, output: `已继续还原并创建反向提交 ${newHead}` };
   }
 
-  async function continueCherryPick() {
+  async function continueCherryPick(args = ["cherry-pick", "--continue"]) {
     const operation = detectRepoOperation(currentRepo);
     if (operation?.type !== "cherryPick") {
       return { ok: true, output: "当前没有正在进行的挑选，工作区已经干净。" };
     }
-    const editorFile = writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
-    try {
-      await git(currentRepo, ["cherry-pick", "--continue"], {
-        timeout: 120000,
-        env: { GIT_EDITOR: `"${process.execPath}" "${editorFile}"` },
-      });
-      const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
-      return { ok: true, output: `已继续挑选并创建提交 ${newHead}` };
-    } finally {
-      removeQuietly(editorFile);
-    }
+    const newHead = await continueWithEditor(args);
+    return { ok: true, output: `已继续挑选并创建提交 ${newHead}` };
   }
 
-  async function continueMerge() {
+  async function continueMerge(args = ["merge", "--continue"]) {
     const operation = detectRepoOperation(currentRepo);
     if (operation?.type !== "merge") {
       return { ok: true, output: "当前没有正在进行的合并，工作区已经干净。" };
     }
-    const editorFile = writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
-    try {
-      await git(currentRepo, ["merge", "--continue"], {
-        timeout: 120000,
-        env: { GIT_EDITOR: `"${process.execPath}" "${editorFile}"` },
-      });
-      const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
-      return { ok: true, output: `已继续合并并创建合并提交 ${newHead}` };
-    } finally {
-      removeQuietly(editorFile);
-    }
+    const newHead = await continueWithEditor(args);
+    return { ok: true, output: `已继续合并并创建合并提交 ${newHead}` };
   }
 
-  async function abortMerge() {
+  async function abortMerge(args = ["merge", "--abort"]) {
     const operation = detectRepoOperation(currentRepo);
     if (operation?.type !== "merge") {
       return { ok: true, output: "当前没有正在进行的合并，工作区已经干净。" };
     }
-    await git(currentRepo, ["merge", "--abort"], { timeout: 120000 });
+    await git(currentRepo, args, { timeout: 120000 });
     return { ok: true, output: "已中止合并，工作区已回到合并前状态" };
   }
 
-  async function continueRebase() {
+  async function continueRebase(args = ["rebase", "--continue"]) {
     const operation = detectRepoOperation(currentRepo);
     if (operation?.type !== "rebase") {
       return { ok: true, output: "当前没有正在进行的变基，工作区已经干净。" };
     }
-    const editorFile = writeTempFile("forkline-noop-editor-", "process.exit(0);\n", ".cjs");
-    try {
-      await git(currentRepo, ["rebase", "--continue"], {
-        timeout: 120000,
-        env: { GIT_EDITOR: `"${process.execPath}" "${editorFile}"` },
-      });
-      const newHead = (await git(currentRepo, ["rev-parse", "--short", "HEAD"])).trim();
-      return { ok: true, output: `已继续变基，当前 HEAD 为 ${newHead}` };
-    } finally {
-      removeQuietly(editorFile);
-    }
+    const newHead = await continueWithEditor(args);
+    return { ok: true, output: `已继续变基，当前 HEAD 为 ${newHead}` };
   }
 
-  async function skipRebase() {
+  async function skipRebase(args = ["rebase", "--skip"]) {
     const operation = detectRepoOperation(currentRepo);
     if (operation?.type !== "rebase") {
       return { ok: true, output: "当前没有正在进行的变基，工作区已经干净。" };
     }
-    const output = await git(currentRepo, ["rebase", "--skip"], { timeout: 120000 });
+    const output = await git(currentRepo, args, { timeout: 120000 });
     return commandResultWithSummary("已跳过当前变基提交", output);
   }
 
-  async function abortRebase() {
+  async function abortRebase(args = ["rebase", "--abort"]) {
     const operation = detectRepoOperation(currentRepo);
     if (operation?.type !== "rebase") {
       return { ok: true, output: "当前没有正在进行的变基，工作区已经干净。" };
     }
-    await git(currentRepo, ["rebase", "--abort"], { timeout: 120000 });
+    await git(currentRepo, args, { timeout: 120000 });
     return { ok: true, output: "已中止变基，工作区已回到变基前状态" };
   }
 

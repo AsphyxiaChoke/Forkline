@@ -107,6 +107,9 @@ function createGitOperationsService(options) {
   } = repositoryService;
   let currentRepo = getCurrentRepo();
   let nextOperationId = 1;
+  const writer = process.env.FORKLINE_RUNTIME_SHELL === "tauri-preview"
+    ? require("../forkline-repo-reader.node")
+    : null;
 
   function setCurrentRepo(repoPath) {
     currentRepo = repoPath || null;
@@ -117,6 +120,7 @@ function createGitOperationsService(options) {
   }
 
   const worktreeService = createGitWorktreeService({
+    writer,
     git,
     getCurrentRepo: () => currentRepo,
     repositoryService,
@@ -154,6 +158,7 @@ function createGitOperationsService(options) {
     validateStashFiles,
   } = worktreeService;
   const recoveryService = createGitRecoveryService({
+    writer,
     git,
     getCurrentRepo: () => currentRepo,
     recoveryRefPrefix: RECOVERY_REF_PREFIX,
@@ -186,6 +191,7 @@ function createGitOperationsService(options) {
 
 
   const historyService = createGitHistoryService({
+    writer,
     git,
     getCurrentRepo: () => currentRepo,
     repositoryHistoryService,
@@ -222,6 +228,7 @@ function createGitOperationsService(options) {
     skipRebase,
   } = historyService;
   const branchService = createGitBranchService({
+    writer,
     git,
     gitStandalone,
     getCurrentRepo: () => currentRepo,
@@ -263,6 +270,7 @@ function createGitOperationsService(options) {
     pullRebaseCurrentBranch,
     pushCurrentBranch,
     pushTag,
+    readRemoteBranchHeadSha,
     rebaseOntoRef,
     renameBranch,
     setCurrentBranchUpstream,
@@ -272,6 +280,16 @@ function createGitOperationsService(options) {
     unsetCurrentBranchUpstream,
     updateSubmodules,
   } = branchService;
+  function commitArgs(amend, summary, detail) {
+    if (!amend && !summary) throw new Error("请填写提交摘要");
+    if (amend && !summary && !detail) return ["commit", "--amend", "--no-edit"];
+    if (!summary) throw new Error("覆盖上一次提交信息时，请填写提交摘要");
+    const args = amend ? ["commit", "--amend"] : ["commit"];
+    args.push("-m", summary);
+    if (detail) args.push("-m", detail);
+    return args;
+  }
+
   async function runAction(body, operation) {
     const action = body.action;
     if (action === "cloneRepository") {
@@ -288,7 +306,7 @@ function createGitOperationsService(options) {
     await ensureTargetRefSnapshot(body);
     await ensureWorktreeSnapshot(body);
     await ensureFileSnapshot(body);
-    await ensureOperationSnapshot(body);
+    const operationArgs = await ensureOperationSnapshot(body);
     await ensureWorktreePruneSnapshot(body);
     if (action === "createWorktree") {
       return createWorktree(body);
@@ -354,34 +372,34 @@ function createGitOperationsService(options) {
       return discardAll();
     }
     if (action === "continueRevert") {
-      return continueRevert();
+      return continueRevert(operationArgs);
     }
     if (action === "abortRevert") {
-      return commandResult(await git(currentRepo, ["revert", "--abort"], { timeout: 120000 }) || "已中止还原，工作区已回到还原前状态");
+      return commandResult(await git(currentRepo, operationArgs || ["revert", "--abort"], { timeout: 120000 }) || "已中止还原，工作区已回到还原前状态");
     }
     if (action === "continueCherryPick") {
-      return continueCherryPick();
+      return continueCherryPick(operationArgs);
     }
     if (action === "skipCherryPick") {
-      return commandResult(await git(currentRepo, ["cherry-pick", "--skip"], { timeout: 120000 }) || "已跳过当前挑选提交");
+      return commandResult(await git(currentRepo, operationArgs || ["cherry-pick", "--skip"], { timeout: 120000 }) || "已跳过当前挑选提交");
     }
     if (action === "abortCherryPick") {
-      return commandResult(await git(currentRepo, ["cherry-pick", "--abort"], { timeout: 120000 }) || "已中止挑选，工作区已回到挑选前状态");
+      return commandResult(await git(currentRepo, operationArgs || ["cherry-pick", "--abort"], { timeout: 120000 }) || "已中止挑选，工作区已回到挑选前状态");
     }
     if (action === "continueMerge") {
-      return continueMerge();
+      return continueMerge(operationArgs);
     }
     if (action === "abortMerge") {
-      return abortMerge();
+      return abortMerge(operationArgs);
     }
     if (action === "continueRebase") {
-      return continueRebase();
+      return continueRebase(operationArgs);
     }
     if (action === "skipRebase") {
-      return skipRebase();
+      return skipRebase(operationArgs);
     }
     if (action === "abortRebase") {
-      return abortRebase();
+      return abortRebase(operationArgs);
     }
     if (action === "checkoutBranch") {
       return checkoutBranch(body);
@@ -500,31 +518,22 @@ function createGitOperationsService(options) {
     if (action === "discardStagedFile") {
       return commandResult(await discardStagedFile(body));
     }
-    if (action === "commit") {
-      const summary = String(body.summary || "").trim();
-      const detail = String(body.body || "").trim();
-      if (!summary) throw new Error("请填写提交摘要");
-      const args = ["commit", "-m", summary];
-      if (detail) args.push("-m", detail);
-      const recovery = await createRecoveryPoint("commit");
-      return appendRecoveryLine(commandResult(await git(currentRepo, args, { timeout: 120000 })), recovery);
-    }
-    if (action === "amendCommit") {
-      if (!(await hasHeadCommit(currentRepo))) {
+    if (action === "commit" || action === "amendCommit") {
+      const amend = action === "amendCommit";
+      if (amend && !(await hasHeadCommit(currentRepo))) {
         const branch = (await readBranchDisplayName(currentRepo).catch(() => "当前分支")).trim() || "当前分支";
         throw new Error(`${branch} 还没有上一次提交，不能追加提交。请先创建首个提交。`);
       }
       const summary = String(body.summary || "").trim();
       const detail = String(body.body || "").trim();
-      const args = ["commit", "--amend"];
-      if (!summary && !detail) {
-        args.push("--no-edit");
-      } else {
-        if (!summary) throw new Error("覆盖上一次提交信息时，请填写提交摘要");
-        args.push("-m", summary);
-        if (detail) args.push("-m", detail);
+      const args = writer ? writer.commitArgs(amend, summary, detail) : commitArgs(amend, summary, detail);
+      // 只有 Git 明确报告初始分支时才跳过恢复点，读取失败仍需阻止提交。
+      let initial = false;
+      if (!amend && !body.expectedHead) {
+        const status = await git(currentRepo, ["status", "--porcelain=v2", "--branch", "--untracked-files=no"], { stdoutOnly: true });
+        initial = /^# branch\.oid \(initial\)\r?$/m.test(status);
       }
-      const recovery = await createRecoveryPoint("amend");
+      const recovery = initial ? null : await createRecoveryPoint(amend ? "amend" : "commit");
       return appendRecoveryLine(commandResult(await git(currentRepo, args, { timeout: 120000 })), recovery);
     }
     if (action === "rewordCommit") {
@@ -1161,6 +1170,7 @@ function createGitOperationsService(options) {
     if (operation.snapshot !== expectedSnapshot) {
       throw new Error(`正在进行的${operationTypeLabel(expectedType)}已经变化。为避免旧页面操作到新的 Git 状态，请刷新后重新操作。`);
     }
+    if (writer) return writer.operationArgs(action, operation.type);
   }
 
   async function ensureWorktreePruneSnapshot(body = {}) {

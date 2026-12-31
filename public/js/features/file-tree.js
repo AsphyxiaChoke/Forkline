@@ -42,15 +42,15 @@ function addFileToTree(root, file) {
 }
 
 function treeNodeBlockSize(node) {
-  return 32 + node.files.length * 30 + [...node.dirs.values()].reduce((total, dir) => total + treeNodeBlockSize(dir), 0);
+  return 26 + node.files.length * 24 + [...node.dirs.values()].reduce((total, dir) => total + treeNodeBlockSize(dir), 0);
 }
 
 function treeElementBlockSize(group) {
-  if (group.classList.contains("collapsed")) return 32;
+  if (group.classList.contains("collapsed")) return 26;
   const children = [...group.children].find((child) => child.classList.contains("tree-children"));
-  return 32 + [...(children?.children || [])].reduce(
+  return 26 + [...(children?.children || [])].reduce(
     (total, child) => {
-      if (child.classList.contains("file-row")) return total + 30;
+      if (child.classList.contains("file-row")) return total + 24;
       if (!child.classList.contains("tree-group")) return total;
       const intrinsicBlockSize = Number.parseFloat(child.style.getPropertyValue("--tree-intrinsic-block-size"));
       return total + (Number.isFinite(intrinsicBlockSize) ? intrinsicBlockSize : treeElementBlockSize(child));
@@ -278,7 +278,7 @@ function mergeFileTreeChildren(target, source) {
   [...source.children].forEach((child) => {
     if (child.classList.contains("tree-group") || child.classList.contains("tree-chunk")) return;
     newFiles.append(child);
-    addedBlockSize += 30;
+    addedBlockSize += 24;
   });
   if (newFiles.childNodes.length) target.append(newFiles);
   return addedBlockSize;
@@ -310,10 +310,10 @@ function scopedFileStatus(file, scope = "") {
   const badge = renamed ? "R" : copied ? "C" : state;
   const changeText = renamed ? t("重命名") : copied ? t("复制") : "";
   if (scope === "staged") {
-    return { state, badge, extra: changeText || (rawCode ? t("已暂存") : ""), scope: "staged" };
+    return { state, badge, extra: changeText, scope: "staged" };
   }
   if (scope === "unstaged") {
-    return { state, badge, extra: changeText || (rawCode === "?" ? t("未跟踪") : rawCode ? t("未暂存") : ""), scope: "unstaged" };
+    return { state, badge, extra: changeText || (rawCode === "?" ? t("未跟踪") : ""), scope: "unstaged" };
   }
   return { state, badge, extra: changeText || t(file.extra || ""), scope: "" };
 }
@@ -581,6 +581,7 @@ function refreshChangeSelectionUi() {
       const scope = section.dataset.changeScope || rows[0]?.dataset.scope || "";
       const selectedCount = selectedFilesInScope(scope, filteredGroups[scope] || []).length;
       const actions = section.querySelector(".change-section-actions");
+      actions?.classList?.toggle("has-selection", selectedCount > 0);
       let count = actions?.querySelector(".selected-count");
       if (selectedCount && actions) {
         if (!count) {

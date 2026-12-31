@@ -8,6 +8,7 @@ const state = {
   data: null,
   filtered: [],
   selectedSha: "",
+  editingCommitSha: "",
   selectedCommitShas: new Set(),
   commitSelectionAnchor: "",
   commitSelectionContext: "",
@@ -113,7 +114,299 @@ const state = {
   repoHydrating: false,
   repoDetailRequestId: 0,
   repoDetailLoads: {},
+  activeCheckoutCancel: null,
+  loadingSkeletonTimers: {},
 };
+
+function blockingModalElements() {
+  return [
+    els.commandPalette,
+    els.folderModal,
+    els.checkoutModal,
+    els.cloneModal,
+    els.initModal,
+    els.patchModal,
+    els.branchModal,
+    els.tagModal,
+    els.mainlineModal,
+    els.diffModal,
+  ].filter(Boolean);
+}
+
+function closeOpenContextMenus() {
+  const closers = [
+    typeof hideCommitContextMenu === "function" ? hideCommitContextMenu : null,
+    typeof hideBranchContextMenu === "function" ? hideBranchContextMenu : null,
+    typeof hideFileContextMenu === "function" ? hideFileContextMenu : null,
+    typeof hideFileEditorContextMenu === "function" ? hideFileEditorContextMenu : null,
+    typeof hideTagContextMenu === "function" ? hideTagContextMenu : null,
+    typeof hideRemoteContextMenu === "function" ? hideRemoteContextMenu : null,
+    typeof hideReflogContextMenu === "function" ? hideReflogContextMenu : null,
+  ];
+  closers.forEach((close) => {
+    if (close) close();
+  });
+  for (const menu of [
+    els.commitContextMenu,
+    els.branchContextMenu,
+    els.fileContextMenu,
+    els.fileEditorContextMenu,
+    els.tagContextMenu,
+    els.remoteContextMenu,
+    els.reflogContextMenu,
+  ]) {
+    if (!menu) continue;
+    menu.classList?.remove?.("show");
+    menu.setAttribute?.("aria-hidden", "true");
+  }
+}
+
+function syncModalBodyState() {
+  if (typeof document === "undefined" || !document.body?.classList) return;
+  const hasBlockingOpen = blockingModalElements().some((modal) => modal.classList?.contains?.("show"));
+  document.body.classList.toggle("modal-open", hasBlockingOpen);
+}
+
+function closeBlockingModals(exceptModal = null) {
+  if (typeof closeRepoSwitcher === "function") closeRepoSwitcher();
+  closeOpenContextMenus();
+  if (
+    state.cloneOperationPending
+    && els.cloneModal?.classList?.contains?.("show")
+    && exceptModal !== els.cloneModal
+  ) {
+    if (typeof toast === "function") toast(t("克隆操作仍在进行，请先等待完成或取消克隆。"));
+    return false;
+  }
+  const modalClosers = [
+    [els.commandPalette, () => {
+      if (typeof closeCommandPaletteLazy === "function") closeCommandPaletteLazy();
+      else if (typeof closeCommandPalette === "function") closeCommandPalette();
+    }],
+    [els.folderModal, () => {
+      if (typeof closeFolderModalLazy === "function") closeFolderModalLazy();
+      else if (typeof closeFolderModal === "function") closeFolderModal();
+    }],
+    [els.checkoutModal, () => {
+      if (typeof state.activeCheckoutCancel === "function") state.activeCheckoutCancel();
+    }],
+    [els.cloneModal, () => {
+      if (typeof closeCloneModal === "function") closeCloneModal();
+    }],
+    [els.initModal, () => {
+      if (typeof closeInitModal === "function") closeInitModal();
+    }],
+    [els.patchModal, () => {
+      if (typeof closePatchModal === "function") closePatchModal();
+    }],
+    [els.branchModal, () => {
+      if (typeof closeBranchModal === "function") closeBranchModal();
+    }],
+    [els.tagModal, () => {
+      if (typeof closeTagModal === "function") closeTagModal();
+    }],
+    [els.mainlineModal, () => {
+      if (typeof closeMainlineModal === "function") closeMainlineModal();
+    }],
+    [els.diffModal, () => {
+      if (typeof closeDiffModal === "function") closeDiffModal();
+    }],
+  ];
+  for (const [modal, closer] of modalClosers) {
+    if (!modal || modal === exceptModal || !modal.classList?.contains?.("show")) continue;
+    closer();
+    if (modal.classList?.contains?.("show")) {
+      modal.classList.remove("show");
+      modal.setAttribute?.("aria-hidden", "true");
+    }
+  }
+  syncModalBodyState();
+  return true;
+}
+
+function prepareExclusiveModal(targetModal = null) {
+  return closeBlockingModals(targetModal);
+}
+
+function renderHistorySkeletonMarkup(rowCount = 12) {
+  const count = Math.max(4, Math.min(24, Number(rowCount) || 12));
+  const subjectWidths = [54, 68, 46, 62, 38, 72, 50, 64, 44, 58, 42, 66];
+  const authorWidths = [48, 56, 44, 62, 52, 46, 58, 50, 60, 46, 54, 48];
+  const timeWidths = [52, 46, 56, 44, 50, 48, 42, 54, 46, 52, 44, 48];
+  const rows = [];
+  for (let index = 0; index < count; index += 1) {
+    const alt = index % 2 === 1 ? " row-alt" : "";
+    const subjectW = subjectWidths[index % subjectWidths.length];
+    const authorW = authorWidths[index % authorWidths.length];
+    const timeW = timeWidths[index % timeWidths.length];
+    const hasTag = index === 0 || index === 2 || index === 6;
+    const tagW = index === 0 ? 74 : index === 2 ? 58 : 48;
+    const railClass = index === 0 ? " is-first" : index === count - 1 ? " is-last" : "";
+    rows.push(`
+      <div class="commit-row skeleton-row${alt}" aria-hidden="true">
+        <div class="graph-cell skeleton-graph-cell${railClass}">
+          <span class="skeleton-graph-rail"></span>
+          <span class="skeleton-graph-dot"></span>
+        </div>
+        <div class="message skeleton-cell">
+          ${hasTag ? `<span class="skeleton-block skeleton-ref-tag" style="width:${tagW}px"></span>` : ""}
+          <span class="skeleton-block skeleton-line" style="width:${subjectW}%"></span>
+        </div>
+        <div class="author skeleton-cell">
+          <span class="skeleton-block skeleton-line" style="width:${authorW}px"></span>
+        </div>
+        <div class="time skeleton-cell">
+          <span class="skeleton-block skeleton-line" style="width:${timeW}px"></span>
+        </div>
+        <div class="sha skeleton-cell skeleton-cell-end">
+          <span class="skeleton-block skeleton-line" style="width:52px"></span>
+        </div>
+      </div>
+    `);
+  }
+  return `<div class="commit-skeleton-list" role="status" aria-busy="true">${rows.join("")}</div>`;
+}
+
+function renderWorktreeSkeletonMarkup(scope = "unstaged", title = "", srMessage = "") {
+  const heading = title || (scope === "staged" ? t("已暂存") : t("未暂存"));
+  const srHtml = srMessage ? `<span class="sr-only">${escapeHtml(srMessage)}</span>` : "";
+  const isUnstaged = scope !== "staged";
+  const rowsHtml = isUnstaged
+    ? `
+      <div class="tree-group">
+        <div class="tree-head skeleton-tree-head">
+          <span class="skeleton-block skeleton-caret-box"></span>
+          <div class="tree-folder-label">
+            <span class="skeleton-block skeleton-folder-box"></span>
+            <span class="skeleton-block skeleton-line" style="width:42%"></span>
+            <span class="skeleton-block skeleton-count-box"></span>
+          </div>
+        </div>
+        <div class="tree-children">
+          <div class="file-row skeleton-row"><span class="skeleton-block skeleton-badge-box"></span><span class="skeleton-block skeleton-line" style="width:68%"></span><span></span></div>
+          <div class="file-row skeleton-row"><span class="skeleton-block skeleton-badge-box"></span><span class="skeleton-block skeleton-line" style="width:54%"></span><span></span></div>
+          <div class="file-row skeleton-row"><span class="skeleton-block skeleton-badge-box"></span><span class="skeleton-block skeleton-line" style="width:76%"></span><span></span></div>
+        </div>
+      </div>
+      <div class="tree-group">
+        <div class="tree-head skeleton-tree-head">
+          <span class="skeleton-block skeleton-caret-box"></span>
+          <div class="tree-folder-label">
+            <span class="skeleton-block skeleton-folder-box"></span>
+            <span class="skeleton-block skeleton-line" style="width:34%"></span>
+            <span class="skeleton-block skeleton-count-box"></span>
+          </div>
+        </div>
+        <div class="tree-children">
+          <div class="file-row skeleton-row"><span class="skeleton-block skeleton-badge-box"></span><span class="skeleton-block skeleton-line" style="width:60%"></span><span></span></div>
+        </div>
+      </div>
+    `
+    : `
+      <div class="file-row skeleton-row"><span class="skeleton-block skeleton-badge-box"></span><span class="skeleton-block skeleton-line" style="width:62%"></span><span></span></div>
+      <div class="file-row skeleton-row"><span class="skeleton-block skeleton-badge-box"></span><span class="skeleton-block skeleton-line" style="width:48%"></span><span></span></div>
+      <div class="file-row skeleton-row"><span class="skeleton-block skeleton-badge-box"></span><span class="skeleton-block skeleton-line" style="width:56%"></span><span></span></div>
+    `;
+  return `
+    <section class="change-section change-section-skeleton" data-change-scope="${escapeAttr(scope)}" aria-busy="true">
+      ${srHtml}
+      <div class="change-section-title">
+        <div class="change-section-label">
+          <span>${escapeHtml(heading)}</span>
+          <span class="skeleton-block skeleton-count-pill" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="file-tree skeleton-file-tree" aria-hidden="true">${rowsHtml}</div>
+    </section>
+  `;
+}
+
+function renderInspectorSkeletonMarkup(mode = "details") {
+  if (mode === "list") {
+    return `
+      <div class="inspector-skeleton inspector-skeleton-list" aria-busy="true" aria-hidden="true">
+        <div class="skeleton-card"><span class="skeleton-block skeleton-line" style="width:58%"></span><span class="skeleton-block skeleton-line" style="width:82%"></span></div>
+        <div class="skeleton-card"><span class="skeleton-block skeleton-line" style="width:46%"></span><span class="skeleton-block skeleton-line" style="width:74%"></span></div>
+        <div class="skeleton-card"><span class="skeleton-block skeleton-line" style="width:64%"></span><span class="skeleton-block skeleton-line" style="width:68%"></span></div>
+      </div>
+    `;
+  }
+  return `
+    <div class="inspector-skeleton" aria-busy="true" aria-hidden="true">
+      <div class="meta-grid detail-meta">
+        <span class="skeleton-block skeleton-meta-label"></span><div class="meta-value"><span class="skeleton-block skeleton-line" style="width:72px"></span></div>
+        <span class="skeleton-block skeleton-meta-label"></span><div class="meta-value"><span class="skeleton-block skeleton-line" style="width:92px"></span></div>
+        <span class="skeleton-block skeleton-meta-label"></span><div class="meta-value"><span class="skeleton-block skeleton-line" style="width:64px"></span></div>
+        <span class="skeleton-block skeleton-meta-label"></span><div class="meta-value"><span class="skeleton-block skeleton-line" style="width:128px"></span></div>
+      </div>
+      <div class="detail-section-head">
+        <span class="skeleton-block skeleton-section-label"></span>
+      </div>
+      <div class="commit-message-card summary-only skeleton-message-card">
+        <span class="skeleton-block skeleton-line" style="width:86%"></span>
+        <span class="skeleton-block skeleton-line" style="width:62%"></span>
+      </div>
+      <div class="detail-section-head">
+        <span class="skeleton-block skeleton-section-label"></span>
+      </div>
+      <div class="commit-tools commit-action-tools">
+        <span class="skeleton-block skeleton-btn-box"></span>
+        <span class="skeleton-block skeleton-btn-box"></span>
+        <span class="skeleton-block skeleton-btn-box"></span>
+        <span class="skeleton-block skeleton-btn-box"></span>
+        <span class="skeleton-block skeleton-btn-box"></span>
+        <span class="skeleton-block skeleton-btn-box"></span>
+      </div>
+    </div>
+  `;
+}
+
+function showWorkspaceLoadingSkeleton(options = {}) {
+  const showHistory = options.history !== false;
+  const showWorktree = options.worktree !== false;
+  const showInspector = options.inspector !== false;
+  if (showHistory && els.commitGraph) {
+    const visibleRows = Math.max(8, Math.floor((els.historyScroll?.clientHeight || rowH * 12) / rowH));
+    els.commitGraph.classList.remove("virtualized");
+    els.commitGraph.style.minHeight = `${visibleRows * rowH}px`;
+    els.commitGraph.innerHTML = renderHistorySkeletonMarkup(visibleRows);
+  }
+  if (showWorktree && els.changeList && els.stagedChangeList) {
+    const message = options.worktreeMessage || "";
+    els.changeList.innerHTML = renderWorktreeSkeletonMarkup("unstaged", t("未暂存"), message);
+    els.stagedChangeList.innerHTML = renderWorktreeSkeletonMarkup("staged", t("已暂存"), "");
+  }
+  if (showInspector && els.detailBody) {
+    if (options.inspectorTitle && els.detailTitle) els.detailTitle.textContent = options.inspectorTitle;
+    if (options.inspectorSub && els.detailSub) els.detailSub.textContent = options.inspectorSub;
+    els.detailBody.innerHTML = renderInspectorSkeletonMarkup(options.inspectorMode || "details");
+  }
+}
+
+function cancelWorkspaceLoadingSkeleton(key = "") {
+  if (!state.loadingSkeletonTimers) return;
+  if (key) {
+    if (state.loadingSkeletonTimers[key]) {
+      clearTimeout(state.loadingSkeletonTimers[key]);
+      delete state.loadingSkeletonTimers[key];
+    }
+    return;
+  }
+  Object.keys(state.loadingSkeletonTimers).forEach((timerKey) => {
+    clearTimeout(state.loadingSkeletonTimers[timerKey]);
+    delete state.loadingSkeletonTimers[timerKey];
+  });
+}
+
+function scheduleWorkspaceLoadingSkeleton(key, isStillPending, renderFn, delayMs = 120) {
+  cancelWorkspaceLoadingSkeleton(key);
+  if (typeof setTimeout !== "function") return;
+  state.loadingSkeletonTimers[key] = setTimeout(() => {
+    delete state.loadingSkeletonTimers[key];
+    if (typeof isStillPending === "function" && !isStillPending()) return;
+    renderFn();
+  }, delayMs);
+}
 
 function repoPathSnapshot() {
   return state.data?.repo?.path || "";
@@ -160,9 +453,9 @@ function applyHistoryState(data = state.data) {
   state.historyLoading = false;
 }
 
-const graphWidth = 176;
-const laneX = [28, 54, 80, 106, 132, 154, 166];
-const rowH = 62;
+const graphWidth = 132;
+const laneX = [18, 34, 50, 66, 82, 98, 114];
+const rowH = 32;
 const inspectorTabs = {
   commit: ["details", "files", "tags"],
   file: ["fileHistory", "fileBlame"],
@@ -190,6 +483,9 @@ function repositoryRefOptions(extraRefs = []) {
 const els = {
   appUpdateIndicator: $("#appUpdateIndicator"),
   gitActionStatus: $("#gitActionStatus"),
+  repoSwitcher: $("#repoSwitcher"),
+  repoSwitcherToggle: $("#repoSwitcherToggle"),
+  repoSwitcherPopover: $("#repoSwitcherPopover"),
   repoName: $("#repoName"),
   repoPath: $("#repoPath"),
   sideRepoName: $("#sideRepoName"),
@@ -361,6 +657,19 @@ window.Forkline = {
     laneX,
     rowH,
     inspectorTabs,
+  },
+  modals: {
+    prepareExclusiveModal,
+    closeBlockingModals,
+    syncModalBodyState,
+  },
+  skeleton: {
+    renderHistorySkeletonMarkup,
+    renderWorktreeSkeletonMarkup,
+    renderInspectorSkeletonMarkup,
+    showWorkspaceLoadingSkeleton,
+    scheduleWorkspaceLoadingSkeleton,
+    cancelWorkspaceLoadingSkeleton,
   },
   state,
   els,

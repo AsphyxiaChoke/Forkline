@@ -23,33 +23,36 @@ function createRepositoryBrowseService(options = {}) {
 function readDirectory(pathValue = "") {
   const current = normalizeBrowseDirectory(pathValue);
   const parent = parentDirectory(current);
-  const repository = resolveRepository(current);
-  const entries = fs
+  const scan = options.nativeBackend?.scanDirectory(current);
+  const repository = resolveRepository(current, scan);
+  const entries = scan ? scan.entries : fs
     .readdirSync(current, { withFileTypes: true })
     .filter((entry) => entry.name !== ".git")
     .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
     .map((entry) => directoryEntry(current, entry.name))
-    .filter(Boolean)
-    .sort((left, right) => left.name.localeCompare(right.name, "zh-CN", { numeric: true }))
-    .slice(0, 300);
+    .filter(Boolean);
+  entries.sort((left, right) => left.name.localeCompare(right.name, "zh-CN", { numeric: true }));
 
   return {
     current,
     parent,
     shortcuts: browseShortcuts(),
     roots: browseRoots(),
-    isGit: hasGitMetadata(current),
+    isGit: scan ? scan.ancestor === current : hasGitMetadata(current),
     repositoryPath: repository.repositoryPath,
     repositoryCandidates: repository.repositoryCandidates,
-    entries,
+    entries: entries.slice(0, 300),
   };
 }
 
-function resolveRepository(current) {
-  const ancestor = findRepositoryAncestor(current);
+function resolveRepository(current, scan) {
+  const ancestor = scan ? scan.ancestor : findRepositoryAncestor(current);
   if (ancestor) return { repositoryPath: ancestor, repositoryCandidates: [] };
 
-  const candidates = directRepositoryCandidates(current);
+  const candidates = scan
+    ? scan.entries.filter((entry) => entry.isGit).map((entry) => entry.path)
+      .sort((left, right) => left.localeCompare(right, "zh-CN", { numeric: true }))
+    : directRepositoryCandidates(current);
   return {
     repositoryPath: candidates.length === 1 ? candidates[0] : "",
     repositoryCandidates: candidates,

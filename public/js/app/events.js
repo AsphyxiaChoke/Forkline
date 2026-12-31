@@ -1,9 +1,22 @@
 // DOM event bindings. Load after all feature functions.
+els.repoSwitcherToggle?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  toggleRepoSwitcher(undefined, { restoreFocus: true });
+});
 els.openRepo.addEventListener("click", openRepo);
 els.toastClose?.addEventListener("click", dismissToast);
-els.browseRepo.addEventListener("click", () => openFolderModalLazy().catch((error) => toast(error.message)));
-els.cloneRepo.addEventListener("click", openCloneModal);
-els.initRepo.addEventListener("click", openInitModal);
+els.browseRepo.addEventListener("click", () => {
+  closeRepoSwitcher();
+  openFolderModalLazy().catch((error) => toast(error.message));
+});
+els.cloneRepo.addEventListener("click", () => {
+  closeRepoSwitcher();
+  openCloneModal();
+});
+els.initRepo.addEventListener("click", () => {
+  closeRepoSwitcher();
+  openInitModal();
+});
 els.openCommandPalette.addEventListener("click", () => openCommandPaletteLazy().catch((error) => toast(error.message)));
 els.repoInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") openRepo();
@@ -89,7 +102,11 @@ els.commitGraph.addEventListener("contextmenu", async (event) => {
 els.themeToggle.addEventListener("click", toggleTheme);
 els.undoRecovery.addEventListener("click", () => runRecoveryUndo(els.undoRecovery));
 els.redoRecovery.addEventListener("click", () => runShortcutHistory("redo", els.redoRecovery));
-els.newBranch.addEventListener("click", openBranchModal);
+els.newBranch.addEventListener("click", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  openBranchModal();
+});
 els.branchForm.addEventListener("submit", submitBranchForm);
 els.branchCancel.addEventListener("click", closeBranchModal);
 els.branchModal.addEventListener("click", (event) => {
@@ -240,6 +257,36 @@ els.detailBody.addEventListener("change", (event) => {
   }
 });
 els.detailBody.addEventListener("click", (event) => {
+  const copyShaTarget = event.target.closest("[data-copy-sha]");
+  if (copyShaTarget) {
+    if (copyShaTarget.classList.contains("meta-sha-text") && window.getSelection?.()?.toString()) return;
+    event.preventDefault();
+    const sha = copyShaTarget.dataset.copySha || "";
+    const cell = copyShaTarget.closest(".meta-sha-cell");
+    const button = cell?.querySelector(".sha-copy-btn");
+    if (!sha || !button) return;
+    const seq = (Number(button.dataset.copySeq) || 0) + 1;
+    button.dataset.copySeq = String(seq);
+    copyText(sha).then(() => {
+      if (!button.isConnected || button.dataset.copySeq !== String(seq)) return;
+      clearTimeout(button._copyResetTimer);
+      button.dataset.copied = "true";
+      const idleGlyph = button.querySelector('[data-copy-glyph="idle"]');
+      const doneGlyph = button.querySelector('[data-copy-glyph="done"]');
+      const feedback = button.querySelector(".sha-copy-feedback");
+      if (idleGlyph) idleGlyph.dataset.current = "false";
+      if (doneGlyph) doneGlyph.dataset.current = "true";
+      if (feedback) feedback.textContent = t("已复制");
+      button._copyResetTimer = setTimeout(() => {
+        if (!button.isConnected || button.dataset.copySeq !== String(seq)) return;
+        delete button.dataset.copied;
+        if (idleGlyph) idleGlyph.dataset.current = "true";
+        if (doneGlyph) doneGlyph.dataset.current = "false";
+        if (feedback) feedback.textContent = "";
+      }, 2000);
+    }).catch(() => {});
+    return;
+  }
   const repoDetailRetry = event.target.closest("[data-repo-detail-retry]");
   if (repoDetailRetry) {
     event.preventDefault();
@@ -259,6 +306,13 @@ els.detailBody.addEventListener("click", (event) => {
     if (!branchCleanupAction.disabled) {
       runBranchCleanupAction(branchCleanupAction.dataset.branchCleanupAction, branchCleanupAction).catch((error) => toast(error.message));
     }
+    return;
+  }
+  const branchCleanupRow = event.target.closest(".branch-cleanup-row[data-branch-name]");
+  if (branchCleanupRow && !event.target.closest("button, a, input, select")) {
+    event.preventDefault();
+    const branch = branchCleanupRow.dataset.branchName || "";
+    if (branch) selectRef(branch).catch((error) => toast(error.message));
     return;
   }
   const worktreeAction = event.target.closest("[data-worktree-action]");
@@ -467,6 +521,10 @@ els.detailBody.addEventListener("click", (event) => {
     const theme = normalizeTheme(settingsTheme.dataset.settingsTheme);
     if (theme) {
       applyTheme(theme);
+      if (state.data) {
+        renderBranches();
+        renderCommits({ inspector: "never" });
+      }
       renderInspector();
     }
     return;
@@ -483,6 +541,13 @@ els.detailBody.addEventListener("click", (event) => {
         window.dispatchEvent(new Event("resize"));
       }).catch((error) => toast(error.message));
     }
+    return;
+  }
+  const settingsOpenRepo = event.target.closest("[data-settings-open-repo]");
+  if (settingsOpenRepo) {
+    event.preventDefault();
+    const repoPath = settingsOpenRepo.dataset.settingsOpenRepo || "";
+    if (repoPath) openRepo(repoPath).catch((error) => toast(error.message));
     return;
   }
   const settingsAction = event.target.closest("[data-settings-action]");
@@ -527,6 +592,13 @@ els.detailBody.addEventListener("click", (event) => {
     runFileHistoryAction(fileHistoryAction.dataset.fileHistoryAction, fileHistoryAction).catch((error) => toast(error.message));
     return;
   }
+  const fileHistoryRow = event.target.closest(".file-history-row[data-file-history-sha]");
+  if (fileHistoryRow && !event.target.closest("button, a, input, select")) {
+    event.preventDefault();
+    const viewBtn = fileHistoryRow.querySelector('[data-file-history-action="view"]');
+    if (viewBtn) runFileHistoryAction("view", viewBtn).catch((error) => toast(error.message));
+    return;
+  }
   const fileBlameOpen = event.target.closest("[data-file-blame-open]");
   if (fileBlameOpen) {
     event.preventDefault();
@@ -561,6 +633,20 @@ els.detailBody.addEventListener("click", (event) => {
     if (historyQueueAction.tagName === "SELECT") return;
     if (!historyQueueAction.disabled) {
       runHistoryRewriteQueue(historyQueueAction.dataset.historyQueueAction, historyQueueAction).catch((error) => toast(error.message));
+    }
+    return;
+  }
+  const rewordToggle = event.target.closest("[data-reword-toggle]");
+  if (rewordToggle) {
+    event.preventDefault();
+    const sha = rewordToggle.dataset.rewordToggle || "";
+    const opening = state.editingCommitSha !== sha;
+    state.editingCommitSha = opening ? sha : "";
+    renderInspector();
+    if (opening) {
+      setTimeout(() => els.detailBody.querySelector("[data-reword-form] input")?.focus(), 0);
+    } else {
+      els.detailBody.querySelector(`[data-reword-toggle="${sha}"]`)?.focus();
     }
     return;
   }
@@ -682,6 +768,7 @@ document.addEventListener("click", (event) => {
     }
     return;
   }
+  if (!event.target.closest("#repoSwitcher")) closeRepoSwitcher();
   if (!event.target.closest("#commitContextMenu")) hideCommitContextMenu();
   if (!event.target.closest("#branchContextMenu")) hideBranchContextMenu();
   if (!event.target.closest("#fileContextMenu")) hideFileContextMenu();
@@ -798,20 +885,32 @@ document.addEventListener("keydown", (event) => {
     closeFileEditor();
     return;
   }
-  if (event.key === "Escape" && els.diffModal.classList.contains("show")) closeDiffModal();
-  if (event.key === "Escape" && els.cloneModal.classList.contains("show")) closeCloneModal();
-  if (event.key === "Escape" && els.initModal.classList.contains("show")) closeInitModal();
-  if (event.key === "Escape" && els.patchModal.classList.contains("show")) closePatchModal();
-  if (event.key === "Escape" && els.folderModal.classList.contains("show")) closeFolderModalLazy();
-  if (event.key === "Escape" && els.branchModal.classList.contains("show")) closeBranchModal();
-  if (event.key === "Escape" && els.tagModal.classList.contains("show")) closeTagModal();
-  if (event.key === "Escape" && els.mainlineModal.classList.contains("show")) closeMainlineModal();
+  if (event.key === "Escape" && els.checkoutModal.classList.contains("show")) return;
+  if (event.key === "Escape" && els.diffModal.classList.contains("show")) { closeDiffModal(); return; }
+  if (event.key === "Escape" && els.cloneModal.classList.contains("show")) { closeCloneModal(); return; }
+  if (event.key === "Escape" && els.initModal.classList.contains("show")) { closeInitModal(); return; }
+  if (event.key === "Escape" && els.patchModal.classList.contains("show")) { closePatchModal(); return; }
+  if (event.key === "Escape" && els.folderModal.classList.contains("show")) { closeFolderModalLazy(); return; }
+  if (event.key === "Escape" && els.branchModal.classList.contains("show")) { closeBranchModal(); return; }
+  if (event.key === "Escape" && els.tagModal.classList.contains("show")) { closeTagModal(); return; }
+  if (event.key === "Escape" && els.mainlineModal.classList.contains("show")) { closeMainlineModal(); return; }
   if (event.key === "Escape" && els.commitContextMenu.classList.contains("show")) hideCommitContextMenu();
   if (event.key === "Escape" && els.branchContextMenu.classList.contains("show")) hideBranchContextMenu();
   if (event.key === "Escape" && els.fileContextMenu.classList.contains("show")) hideFileContextMenu();
   if (event.key === "Escape" && els.tagContextMenu.classList.contains("show")) hideTagContextMenu();
   if (event.key === "Escape" && els.remoteContextMenu.classList.contains("show")) hideRemoteContextMenu();
   if (event.key === "Escape" && els.reflogContextMenu.classList.contains("show")) hideReflogContextMenu();
+  if (event.key === "Escape" && els.repoSwitcherPopover && !els.repoSwitcherPopover.hidden) {
+    closeRepoSwitcher({ restoreFocus: true });
+    return;
+  }
+  if (event.key === "Escape" && state.editingCommitSha && event.target?.closest?.("[data-reword-form]")) {
+    const sha = state.editingCommitSha;
+    state.editingCommitSha = "";
+    renderInspector();
+    els.detailBody.querySelector(`[data-reword-toggle="${sha}"]`)?.focus();
+    return;
+  }
   if (event.key === "Escape" && els.toast.classList.contains("show")) dismissToast();
 });
 document.addEventListener("scroll", (event) => {
@@ -825,6 +924,7 @@ document.addEventListener("scroll", (event) => {
   hideReflogContextMenu();
 }, true);
 window.addEventListener("resize", () => {
+  positionRepoSwitcherPopover();
   scheduleCommitViewportRender();
   hideCommitContextMenu();
   hideBranchContextMenu();

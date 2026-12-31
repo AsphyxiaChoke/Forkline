@@ -1197,15 +1197,17 @@ test("history header resizer updates the graph column and saves all visible widt
   assert.equal(bodyClasses.has("resizing"), false);
 });
 
-test("transition-width topbar uses compact repository path columns", () => {
-  assert.match(styles, /@media\s*\(max-width:\s*1040px\)[\s\S]*?\.path-open\s*\{[^}]*grid-template-columns:\s*minmax\(96px,\s*1fr\)\s+minmax\(96px,\s*116px\)\s+max-content;/s);
+test("compact topbar keeps repository path tools inside a dedicated switcher popover", () => {
+  assert.match(indexHtml, /id="repoSwitcherToggle"[^>]*aria-controls="repoSwitcherPopover"/);
+  assert.match(indexHtml, /id="repoSwitcherPopover"[^>]*hidden/);
+  assert.match(styles, /--header-h:\s*44px;/);
+  assert.match(styles, /@media\s*\(max-width:\s*1080px\)[\s\S]*?:root\s*\{[^}]*--header-h:\s*82px;/s);
 });
 
-test("phone-width topbar moves repository actions onto a contained second row", () => {
-  assert.match(styles, /@media\s*\(max-width:\s*600px\)[\s\S]*?:root\s*\{[^}]*--header-h:\s*224px;/s);
-  assert.match(styles, /@media\s*\(max-width:\s*600px\)[\s\S]*?\.path-open\s*\{[^}]*height:\s*72px;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(104px,\s*128px\);[^}]*grid-template-rows:\s*30px\s+30px;/s);
-  assert.match(styles, /@media\s*\(max-width:\s*600px\)[\s\S]*?\.path-actions\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*2;[^}]*min-width:\s*0;/s);
-  assert.match(styles, /@media\s*\(max-width:\s*600px\)[\s\S]*?\.path-actions\s+\.btn\s*\{[^}]*min-width:\s*0;[^}]*flex:\s*1\s+1\s+0;/s);
+test("phone-width topbar wraps cleanly and stretches popover repository actions", () => {
+  assert.match(styles, /@media\s*\(max-width:\s*640px\)[\s\S]*?:root\s*\{[^}]*--header-h:\s*118px;/s);
+  assert.match(styles, /@media\s*\(max-width:\s*640px\)[\s\S]*?\.path-open-footer\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s);
+  assert.match(styles, /@media\s*\(max-width:\s*640px\)[\s\S]*?\.path-actions\s+\.btn\s*\{[^}]*min-width:\s*0;[^}]*flex:\s*1\s+1\s+0;/s);
 });
 
 test("worktree, index, and commit editor share one parallel bottom row", () => {
@@ -1380,10 +1382,10 @@ test("minimum sidebar width contains branch rows and actions", () => {
   assert.match(styles, /\.side-section\s*\{[^}]*min-width:\s*0;/s);
 });
 
-test("commit operation sections center without changing other detail headings", () => {
+test("commit operation sections align cleanly with detail headings", () => {
   assert.equal((inspectorSource.match(/class="detail-section-title commit-action-section-title"/g) || []).length, 3);
   assert.equal((inspectorSource.match(/class="commit-tools commit-action-tools"/g) || []).length, 3);
-  assert.match(styles, /\.commit-action-section-title,[\s\S]*?\.history-queue-empty\s*\{[^}]*text-align:\s*center;/s);
+  assert.match(styles, /\.commit-action-section-title,[\s\S]*?\.history-queue-empty\s*\{[^}]*text-align:\s*left;/s);
   assert.doesNotMatch(styles, /\.detail-section-title\s*\{[^}]*text-align:\s*center;/s);
 });
 
@@ -1393,7 +1395,7 @@ test("history editing controls are collapsed until a plan or queue needs attenti
   assert.match(inspectorSource, /const historyQueueOpen = Boolean\([\s\S]*?state\.historyQueue\.items\?\.length[\s\S]*?state\.historyQueue\.error[\s\S]*?\)/);
   assert.match(inspectorSource, /<details class="commit-action-disclosure" \$\{historyPlanOpen \? "open" : ""\}>/);
   assert.match(inspectorSource, /<details class="commit-action-disclosure" \$\{historyQueueOpen \? "open" : ""\}>/);
-  assert.match(styles, /\.commit-action-disclosure > summary\s*\{[^}]*justify-content:\s*center;[^}]*cursor:\s*pointer;/s);
+  assert.match(styles, /\.commit-action-disclosure > summary\s*\{[^}]*justify-content:\s*space-between;[^}]*cursor:\s*pointer;/s);
 });
 
 test("history rewrite plan and queue keep full styles out of the startup stylesheet", () => {

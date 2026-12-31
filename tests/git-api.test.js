@@ -381,6 +381,33 @@ test("worktree polling returns a compact unchanged response until file content c
   assert.equal(indexChanged.body.workingFiles.length, 1);
 });
 
+test("browse discovers linked worktrees and orders numbered Chinese folders", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "forkline-browse-"));
+  t.after(() => removeFixture(root));
+  const repo = path.join(root, "项目10");
+  const linked = path.join(root, "项目2");
+  await initRepository(repo);
+  await git(repo, ["commit", "--allow-empty", "-m", "base"]);
+  const browse = async (dir) => {
+    const result = await request("/api/browse?path=" + encodeURIComponent(dir));
+    assertStatus(result, 200);
+    return result.body;
+  };
+  assert.equal((await browse(root)).repositoryPath, repo);
+  await git(repo, ["worktree", "add", "-b", "linked", linked]);
+  const nested = path.join(linked, "子目录");
+  await fs.mkdir(nested);
+  const parent = await browse(root);
+  assert.equal(parent.repositoryPath, "");
+  assert.deepEqual(parent.repositoryCandidates, [linked, repo]);
+  assert.deepEqual(parent.entries.map((entry) => entry.name), ["项目2", "项目10"]);
+  assert.ok(parent.entries.every((entry) => entry.isGit));
+  const active = await browse(linked);
+  assert.equal(active.isGit, true);
+  assert.equal(active.entries.some((entry) => entry.name === ".git"), false);
+  assert.equal((await browse(nested)).repositoryPath, linked);
+});
+
 test("worktree file editor reads and saves UTF-8 text with stale-content protection", { timeout: 120000 }, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "forkline-file-editor-"));
   t.after(() => removeFixture(root));
@@ -828,11 +855,30 @@ test("worktree file editor compares the index and preserves GBK or GB18030 encod
   assert.equal(iconv.decode(savedGbkBuffer, "gbk"), "旧版本\r\n编辑器保存中文\r\n");
   assert.throws(() => new TextDecoder("utf-8", { fatal: true }).decode(savedGbkBuffer));
 
+  const unsupported = await request("/api/worktree-file", {
+    method: "POST",
+    repoPath: repo,
+    body: { file: "说明.txt", content: "原文𠀀\n", expectedSnapshot: savedGbk.body.snapshot },
+  });
+  assertStatus(unsupported, 400);
+  assert.match(unsupported.body.error, /GBK.*无法表示/);
+  assert.deepEqual(await fs.readFile(gbkPath), savedGbkBuffer);
+
   const openedGb18030 = await request(`/api/worktree-file?file=${encodeURIComponent("扩展字符.txt")}`, { repoPath: repo });
   assertStatus(openedGb18030, 200);
   assert.equal(openedGb18030.body.encoding, "gb18030");
   assert.equal(openedGb18030.body.content, "旧字符𠀀\n工作区𠀁\n");
   assert.equal(openedGb18030.body.oldContent, "旧字符𠀀\n");
+
+  const updated = "新版本𠀁\n行尾不变\n";
+  const savedGb18030 = await request("/api/worktree-file", {
+    method: "POST",
+    repoPath: repo,
+    body: { file: "扩展字符.txt", content: updated, expectedSnapshot: openedGb18030.body.snapshot },
+  });
+  assertStatus(savedGb18030, 200);
+  assert.equal(savedGb18030.body.encoding, "gb18030");
+  assert.deepEqual(await fs.readFile(gb18030Path), iconv.encode(updated, "gb18030"));
 });
 
 test("worktree file editor returns current and incoming conflict versions", { timeout: 120000 }, async (t) => {
@@ -882,6 +928,42 @@ test("worktree file editor returns current and incoming conflict versions", { ti
   assertStatus(saved, 200);
   assert.equal(saved.body.content, "resolved\n");
   assert.equal(await fs.readFile(conflictPath, "utf8"), "resolved\n");
+});
+
+test("stale snapshots and unsafe stashes leave renamed and recreated files intact", { timeout: 120000 }, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "forkline-stash-paths-"));
+  t.after(() => removeFixture(root));
+  const repo = path.join(root, "repo");
+  await initRepository(repo);
+  const oldPath = path.join(repo, "old.txt");
+  const newPath = path.join(repo, "改名.txt");
+  await fs.writeFile(oldPath, "base\n");
+  await git(repo, ["add", "."]);
+  await git(repo, ["commit", "-m", "base"]);
+  await git(repo, ["mv", "old.txt", "改名.txt"]);
+  let state = await openRepo(repo);
+  const selected = await action(repo, state, { action: "createStash", files: ["改名.txt"] });
+  assertStatus(selected, 400);
+  assert.match(selected.body.error, /已暂存重命名/);
+  await fs.appendFile(newPath, "edited\n");
+  const stale = await action(repo, state, { action: "commit", summary: "stale" });
+  assertStatus(stale, 400);
+  assert.match(stale.body.error, /工作区状态已经变化/);
+  assert.equal(await git(repo, ["log", "-1", "--format=%s"]), "base");
+  await fs.writeFile(oldPath, "rebuilt\n");
+  state = await readState(repo);
+  const unsafe = await action(repo, state, { action: "createStash" });
+  assertStatus(unsafe, 400);
+  assert.match(unsafe.body.error, /未跟踪重建/);
+  assert.equal(await git(repo, ["stash", "list"]), "");
+  const renamed = state.workingFiles.find((item) => item.file === "改名.txt" && item.staged);
+  const discard = await action(repo, state, {
+    action: "discardStagedFile", file: renamed.file, expectedFileSnapshot: renamed.snapshot,
+  });
+  assertStatus(discard, 200);
+  assert.equal(await git(repo, ["diff", "--cached", "--name-only"]), "");
+  assert.equal(await fs.readFile(oldPath, "utf8"), "rebuilt\n");
+  assert.equal(await fs.readFile(newPath, "utf8"), "base\nedited\n");
 });
 
 test("ordinary parent stash still creates, applies, and pops", { timeout: 120000 }, async (t) => {
@@ -1128,6 +1210,30 @@ test("optimized state reads preserve worktree and sync semantics", { timeout: 12
   const unbornReflog = await request("/api/reflog", { repoPath: unbornRepo });
   assertStatus(unbornReflog, 200);
   assert.deepEqual(unbornReflog.body.reflogEntries, []);
+});
+
+test("the first commit needs no recovery ref and later commits require one", { timeout: 120000 }, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "forkline-first-commit-"));
+  t.after(() => removeFixture(root));
+  const repo = path.join(root, "新仓库");
+  await initRepository(repo);
+  await fs.writeFile(path.join(repo, "文件.txt"), "first\n");
+  const empty = await openRepo(repo);
+  assertStatus(await action(repo, empty, { action: "stageAll" }), 200);
+  const staged = await readState(repo);
+  const amend = await action(repo, staged, { action: "amendCommit" });
+  assertStatus(amend, 400);
+  assert.match(amend.body.error, /请先创建首个提交/);
+  const first = await action(repo, staged, { action: "commit", summary: " 初次提交 ", body: " 第一行\n第二行 " });
+  assertStatus(first, 200);
+  assert.equal(first.body.recovery, undefined);
+  assert.equal(await git(repo, ["log", "-1", "--format=%B"]), "初次提交\n\n第一行\n第二行");
+  const head = await git(repo, ["rev-parse", "HEAD"]);
+  const state = await readState(repo);
+  const amended = await action(repo, state, { action: "amendCommit", summary: "改摘要" });
+  assertStatus(amended, 200);
+  assert.equal(amended.body.recovery.sha, head);
+  assert.equal(await git(repo, ["rev-list", "--count", "HEAD"]), "1");
 });
 
 test("common worktree flow stages, unstages, commits, amends, and discards", { timeout: 120000 }, async (t) => {
@@ -1407,6 +1513,9 @@ test("common history flow covers branches, merge, cherry-pick, revert, tags, and
   assert.equal(mergeDetail.body.parents[0], baseSha);
   assert.ok(mergeDetail.body.files.some((file) => file.file === "feature.txt"));
   assert.ok(mergeDetail.body.diff.some((line) => String(line.text || "").includes("feature")));
+  const mergePatch = await request("/api/patch?sha=" + mergeSha, { repoPath: repo });
+  assertStatus(mergePatch, 400);
+  assert.match(mergePatch.body.error, /合并提交/);
 
   state = await readState(repo);
   const renamed = await action(repo, state, {
@@ -1540,6 +1649,28 @@ test("common history flow covers branches, merge, cherry-pick, revert, tags, and
   assert.equal(await fs.readFile(path.join(repo, "reset.txt"), "utf8"), "one\ntwo\n");
 });
 
+test("history queue applies reword messages in replay order with recovery", { timeout: 120000 }, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "forkline-reword-order-"));
+  t.after(() => removeFixture(root));
+  const repo = path.join(root, "repo");
+  await initRepository(repo);
+  await createFastLinearHistory(repo, 3);
+  const state = await openRepo(repo);
+  const [latest, middle] = state.commits;
+  const result = await action(repo, state, {
+    action: "rewriteHistoryQueue",
+    items: [
+      { sha: latest.sha, mode: "reword", summary: "最后一条" },
+      { sha: middle.sha, mode: "reword", summary: "中间一条", body: "正文" },
+    ],
+  });
+  assertStatus(result, 200);
+  assert.equal(result.body.recovery.sha, latest.sha);
+  assert.equal(await git(repo, ["log", "-1", "--format=%B"]), "最后一条");
+  assert.equal(await git(repo, ["log", "-1", "--format=%B", "HEAD^"]), "中间一条\n\n正文");
+  assert.equal(await git(repo, ["rev-parse", "HEAD^^"]), state.commits[2].sha);
+});
+
 test("history editing rewords, fixups, squashes, and drops linear commits", { timeout: 120000 }, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "forkline-history-editing-"));
   t.after(() => removeFixture(root));
@@ -1610,6 +1741,47 @@ test("history editing rewords, fixups, squashes, and drops linear commits", { ti
   assert.equal(Number(await git(repo, ["rev-list", "--count", "HEAD"])), 2);
   await assert.rejects(fs.stat(path.join(repo, "drop.txt")), { code: "ENOENT" });
   assert.match(await git(repo, ["for-each-ref", "--format=%(refname)", "refs/forkline/recovery"]), /refs\/forkline\/recovery/);
+  assert.equal(await git(repo, ["status", "--short"]), "");
+});
+
+test("rebase handles stale conflict actions, abort, skip and continue", { timeout: 120000 }, async (t) => {
+  const { root, repo, sourceBranch, sourceSha, filePath } = await createConflictFixture("rebase-conflict", "topic");
+  t.after(() => removeFixture(root));
+  let state = await openRepo(repo);
+  const original = state.repo.headSha;
+  const rebase = { action: "rebaseOntoRef", ref: sourceBranch, expectedTargetSha: sourceSha };
+  assertStatus(await action(repo, state, rebase), 400);
+  state = await readState(repo);
+  assert.equal(state.repo.operation?.type, "rebase");
+  const stale = await action(repo, state, {
+    action: "abortRebase", ...operationSnapshot(state), expectedOperationSnapshot: "0".repeat(64),
+  });
+  assertStatus(stale, 400);
+  assert.match(stale.body.error, /已经变化/);
+  assertStatus(await action(repo, state, { action: "abortRebase", ...operationSnapshot(state) }), 200);
+  assert.equal(await git(repo, ["rev-parse", "HEAD"]), original);
+  assert.equal(await fs.readFile(filePath, "utf8"), "main\n");
+
+  state = await readState(repo);
+  assertStatus(await action(repo, state, rebase), 400);
+  state = await readState(repo);
+  assertStatus(await action(repo, state, { action: "skipRebase", ...operationSnapshot(state) }), 200);
+  assert.equal(await git(repo, ["rev-parse", "HEAD"]), sourceSha);
+  await git(repo, ["reset", "--hard", original]);
+
+  state = await readState(repo);
+  assertStatus(await action(repo, state, rebase), 400);
+  state = await readState(repo);
+  const file = state.workingFiles.find((item) => item.conflict);
+  assertStatus(await action(repo, state, {
+    action: "resolveConflictFile", file: file.file, side: "theirs",
+    expectedFileSnapshot: file.snapshot, ...operationSnapshot(state),
+  }), 200);
+  state = await readState(repo);
+  assertStatus(await action(repo, state, { action: "continueRebase", ...operationSnapshot(state) }), 200);
+  assert.equal(await git(repo, ["rev-parse", "HEAD^"]), sourceSha);
+  assert.equal(await git(repo, ["branch", "--show-current"]), "main");
+  assert.equal(await fs.readFile(filePath, "utf8"), "main\n");
   assert.equal(await git(repo, ["status", "--short"]), "");
 });
 
@@ -1771,6 +1943,144 @@ test("revert conflicts can be aborted or manually resolved and continued", { tim
   assert.equal(await fs.readFile(filePath, "utf8"), "base\n");
   assert.match(await git(repo, ["log", "-1", "--format=%s"]), /Revert/);
   assert.equal(await git(repo, ["status", "--short"]), "");
+});
+
+test("remote checkout checks the live target before switching or stashing", { timeout: 120000 }, async (t) => {
+  const { root, repo, remote, remoteSha, notePath } = await createStateSnapshotFixture("remote-checkout");
+  t.after(() => removeFixture(root));
+  await git(remote, ["branch", "topic", remoteSha]);
+  await git(repo, ["fetch", "origin"]);
+  await fs.appendFile(notePath, "draft\n");
+  let state = await openRepo(repo);
+  const head = await git(repo, ["rev-parse", "HEAD"]);
+  await git(repo, ["push", "origin", "HEAD:topic"]);
+  await git(repo, ["update-ref", "refs/remotes/origin/topic", remoteSha]);
+  const checkout = {
+    action: "checkoutRemoteBranch", ref: "origin/topic", mode: "stash", ...remoteSnapshot(state, "origin"),
+  };
+  const stale = await action(repo, state, { ...checkout, expectedTargetSha: remoteSha });
+  assertStatus(stale, 400);
+  assert.match(stale.body.error, /已经变化/);
+  assert.equal(await git(repo, ["branch", "--show-current"]), "main");
+  assert.equal(await git(repo, ["stash", "list"]), "");
+  assert.match(await fs.readFile(notePath, "utf8"), /draft/);
+
+  state = await readState(repo);
+  const switched = await action(repo, state, { ...checkout, expectedTargetSha: head });
+  assertStatus(switched, 200);
+  assert.equal(await git(repo, ["branch", "--show-current"]), "topic");
+  assert.equal(await git(repo, ["rev-parse", "--abbrev-ref", "@{u}"]), "origin/topic");
+  assert.equal(await git(repo, ["rev-parse", "stash@{0}"]), switched.body.stash.sha);
+  assert.equal(await git(repo, ["status", "--short"]), "");
+});
+
+test("ordinary push pins the confirmed remote and branch despite Git push overrides", { timeout: 120000 }, async (t) => {
+  const { root, repo, remote, remoteSha } = await createStateSnapshotFixture("pin-push");
+  t.after(() => removeFixture(root));
+  const mirror = path.join(root, "mirror.git");
+  await git("", ["clone", "--bare", remote, mirror]);
+  await git(repo, ["remote", "add", "mirror", mirror]);
+  await git(repo, ["switch", "-c", "topic"]);
+  await git(repo, ["push", "origin", "refs/remotes/origin/main:refs/heads/review/topic"]);
+  await git(repo, ["branch", "--set-upstream-to=origin/review/topic"]);
+  await git(repo, ["config", "branch.topic.pushRemote", "mirror"]);
+  await git(repo, ["config", "remote.origin.push", "HEAD:refs/heads/unrelated"]);
+  const state = await openRepo(repo);
+  assert.equal(state.sync.upstream, "origin/review/topic");
+  const result = await action(repo, state, { action: "push", ...upstreamSnapshot(state) });
+  assertStatus(result, 200);
+  assert.equal(await git(remote, ["rev-parse", "review/topic"]), state.repo.headSha);
+  assert.equal(await git(remote, ["rev-parse", "main"]), remoteSha);
+  assert.equal(await git(remote, ["branch", "--list", "unrelated"]), "");
+  assert.equal(await git(mirror, ["branch", "--list", "--format=%(refname:short)"]), "main");
+  assert.equal(await git(mirror, ["rev-parse", "main"]), remoteSha);
+});
+
+test("branch history uses a full local ref when a file shares the branch name", { timeout: 120000 }, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "forkline-branch-file-collision-"));
+  t.after(() => removeFixture(root));
+  const repo = path.join(root, "repo");
+  await initRepository(repo);
+  await fs.writeFile(path.join(repo, "main"), "branch file\n", "utf8");
+  await git(repo, ["add", "main"]);
+  await git(repo, ["commit", "-m", "branch file collision"]);
+
+  const progressive = await openRepo(repo, { progressive: true });
+  assert.equal(progressive.repo.selectedRef, "main");
+  assert.ok(progressive.commits.length);
+  const refState = await request("/api/ref-state?ref=main", { repoPath: repo });
+  assertStatus(refState, 200);
+  assert.ok(refState.body.commits.length);
+  const selectedState = await request("/api/state?ref=main", { repoPath: repo });
+  assertStatus(selectedState, 200);
+  assert.ok(selectedState.body.commits.length);
+});
+
+test("discard all rejects independently committed submodule changes", { timeout: 120000 }, async (t) => {
+  const fixture = await createSubmoduleFixture("discard-submodule-commit");
+  t.after(() => removeFixture(fixture.root));
+  await git(fixture.submodule, ["config", "user.name", "Forkline Test"]);
+  await git(fixture.submodule, ["config", "user.email", "forkline@example.invalid"]);
+  await fs.appendFile(fixture.childFile, "independent\n", "utf8");
+  await git(fixture.submodule, ["add", "child.txt"]);
+  await git(fixture.submodule, ["commit", "-m", "independent child commit"]);
+  const childHead = await git(fixture.submodule, ["rev-parse", "HEAD"]);
+  await fs.writeFile(fixture.notePath, "parent draft\n", "utf8");
+
+  const state = await openRepo(fixture.parent);
+  const module = state.submodules.find((item) => item.path === "modules/child");
+  assert.notEqual(module.status, "clean");
+  assert.equal(module.dirtyCount, 0);
+  const blocked = await action(fixture.parent, state, { action: "discardAll" });
+  assertStatus(blocked, 400);
+  assert.match(blocked.body.error, /子模块/);
+  assert.match(await fs.readFile(fixture.notePath, "utf8"), /parent draft/);
+  assert.equal(await git(fixture.submodule, ["rev-parse", "HEAD"]), childHead);
+});
+test("push protects main and lease rejects an unseen update on a topic branch", { timeout: 120000 }, async (t) => {
+  const { root, repo, remote, remoteSha } = await createStateSnapshotFixture("lease");
+  t.after(() => removeFixture(root));
+  let state = await openRepo(repo);
+  const main = await action(repo, state, {
+    action: "forcePushLease", ...upstreamSnapshot(state), expectedUpstreamSha: remoteSha,
+  });
+  assertStatus(main, 400);
+  assert.match(main.body.error, /主干/);
+  assert.equal(await git(remote, ["rev-parse", "main"]), remoteSha);
+
+  await git(repo, ["switch", "-c", "topic"]);
+  state = await readState(repo);
+  const origin = state.sync.remotes.find((item) => item.name === "origin");
+  const first = await action(repo, state, {
+    action: "push", expectedUpstream: "", expectedDefaultRemote: "origin",
+    expectedDefaultRemoteFetchUrl: origin.fetchUrl, expectedDefaultRemotePushUrl: origin.pushUrl,
+    expectedDefaultRemotePushUrls: origin.pushUrls,
+  });
+  assertStatus(first, 200);
+  const confirmed = await git(remote, ["rev-parse", "topic"]);
+  assert.equal(confirmed, await git(repo, ["rev-parse", "HEAD"]));
+  await git(repo, ["commit", "--amend", "-m", "local rewrite"]);
+  state = await readState(repo);
+  const lease = { action: "forcePushLease", ...upstreamSnapshot(state), expectedUpstreamSha: confirmed };
+
+  const peer = path.join(root, "peer");
+  await git("", ["clone", "--branch", "topic", remote, peer]);
+  await git(peer, ["-c", "user.name=Peer", "-c", "user.email=peer@example.invalid", "commit", "--allow-empty", "-m", "peer work"]);
+  await git(peer, ["push", "origin", "topic"]);
+  const peerHead = await git(peer, ["rev-parse", "HEAD"]);
+  assertStatus(await action(repo, state, lease), 400);
+  assert.equal(await git(remote, ["rev-parse", "topic"]), peerHead);
+  await git(repo, ["fetch", "origin"]);
+  const stale = await action(repo, state, lease);
+  assertStatus(stale, 400);
+  assert.match(stale.body.error, /提交已经变化/);
+  state = await readState(repo);
+  const diverged = await action(repo, state, { action: "push", ...upstreamSnapshot(state) });
+  assertStatus(diverged, 400);
+  assert.match(diverged.body.error, /落后/);
+  assert.equal(await git(remote, ["rev-parse", "topic"]), peerHead);
+  assertStatus(await action(repo, state, { ...lease, expectedUpstreamSha: peerHead }), 200);
+  assert.equal(await git(remote, ["rev-parse", "topic"]), await git(repo, ["rev-parse", "HEAD"]));
 });
 
 test("common sync flow covers rebase pull, push, fetch, fast-forward pull, and remote tags", { timeout: 120000 }, async (t) => {

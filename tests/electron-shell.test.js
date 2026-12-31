@@ -444,7 +444,8 @@ test("Electron provides persistent desktop zoom without collapsing the topbar", 
   assert.match(preload, /setZoomFactor/);
   assert.match(settings, /data-settings-zoom/);
   assert.match(events, /data-settings-zoom/);
-  assert.match(styles, /@media \(min-width:\s*1501px\) and \(max-width:\s*2000px\)[\s\S]*html\[data-shell="electron"\] \.topbar/);
+  assert.match(styles, /--header-h:\s*44px;/);
+  assert.match(styles, /\.repo-switcher-popover\s*\{/);
 });
 
 test("Electron desktop zoom snaps, steps, and persists", () => {

@@ -105,7 +105,8 @@ function renderRecoveryHistoryButton(direction) {
   const blocked = Boolean(operation) || record.running || (!isIndex && dirtyCount > 0);
   button.hidden = false;
   button.disabled = blocked;
-  button.textContent = t(record.running ? (direction === "redo" ? "恢复中" : "撤销中") : (direction === "redo" ? "恢复" : "撤销"));
+  const labelTarget = button.querySelector?.(".btn-label") || button;
+  labelTarget.textContent = t(record.running ? (direction === "redo" ? "恢复中" : "撤销中") : (direction === "redo" ? "恢复" : "撤销"));
   if (isIndex) {
     const action = t(record.label || "暂存区操作");
     const command = `git read-tree --reset ${record.targetTree}`;
